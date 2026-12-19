@@ -1,3 +1,5 @@
+import { existsSync } from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createMusicHandler } from './lib/http.js';
@@ -7,15 +9,29 @@ const PACKAGE_DIR = path.dirname(fileURLToPath(import.meta.url));
 
 export const inject = ['webServer'];
 
+function resolveDataDir(config = {}) {
+  const configuredDir = typeof config?.dataDir === 'string' ? config.dataDir.trim() : '';
+  if (configuredDir) {
+    return path.isAbsolute(configuredDir) ? configuredDir : path.resolve(PACKAGE_DIR, configuredDir);
+  }
+  const bundledDataDir = path.join(PACKAGE_DIR, 'data');
+  // A local development checkout (or a previous npm install that already has
+  // user music in its old location) keeps using its bundled data directory.
+  if (existsSync(path.join(bundledDataDir, 'state.json'))) return bundledDataDir;
+  const explicitUserDir = typeof process.env.DSH_MUSIC_BOX_DATA_DIR === 'string' ? process.env.DSH_MUSIC_BOX_DATA_DIR.trim() : '';
+  if (explicitUserDir) return path.resolve(explicitUserDir);
+  const dshHome = typeof process.env.DSH_HOME === 'string' && process.env.DSH_HOME.trim()
+    ? process.env.DSH_HOME.trim()
+    : path.join(os.homedir(), '.dsh');
+  return path.join(dshHome, 'music-box');
+}
+
 /**
  * @param {import('@deepseek-ai/cordis').Context} ctx
  * @param {{ dataDir?: string, maxUploadBytes?: number }} [config]
  */
 export function apply(ctx, config = {}) {
-  const configuredDir = typeof config?.dataDir === 'string' ? config.dataDir.trim() : '';
-  const dataDir = configuredDir
-    ? (path.isAbsolute(configuredDir) ? configuredDir : path.resolve(PACKAGE_DIR, configuredDir))
-    : path.join(PACKAGE_DIR, 'data');
+  const dataDir = resolveDataDir(config);
   const requestedLimit = Number(config?.maxUploadBytes);
   const maxUploadBytes = Number.isFinite(requestedLimit) && requestedLimit >= 1024 * 1024
     ? Math.min(Math.round(requestedLimit), 2 * 1024 * 1024 * 1024)
@@ -28,7 +44,44 @@ export function apply(ctx, config = {}) {
   } catch {
     advertisedOrigin = '';
   }
-  const router = createMusicHandler(store, { advertisedOrigin });
+  let admissionGate;
+  ctx.inject(['connection', 'connection.authentication'], (loginCtx) => {
+    const check = (req) => {
+      const connection = loginCtx.get?.('connection') ?? loginCtx.connection;
+      if (!connection) return 503;
+      if (typeof connection.requestRejection === 'function') {
+        return connection.requestRejection(req);
+      }
+      if (typeof connection.admit === 'function') {
+        let absoluteUrl;
+        try {
+          const host = req.headers?.host ?? 'localhost';
+          const scheme = req.socket?.encrypted === true ? 'https' : 'http';
+          absoluteUrl = new URL(req.url ?? '/', `${scheme}://${host}`).href;
+        } catch {
+          absoluteUrl = 'http://localhost/';
+        }
+        const answer = connection.admit({
+          method: req.method ?? 'GET',
+          headers: req.headers,
+          socket: req.socket,
+          url: absoluteUrl,
+        });
+        if (typeof answer?.rejection === 'number') return answer.rejection;
+        if (answer?.peer) return undefined;
+        return 403;
+      }
+      return 503;
+    };
+    admissionGate = check;
+    return () => {
+      if (admissionGate === check) admissionGate = undefined;
+    };
+  });
+  const router = createMusicHandler(store, {
+    advertisedOrigin,
+    admission: (req) => (admissionGate ? admissionGate(req) : 503),
+  });
 
   ctx.effect(
     () => ctx.webServer.register({

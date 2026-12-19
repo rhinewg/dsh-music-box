@@ -1,7 +1,16 @@
 {
   "name": "dsh-music-box",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "Local MP3 library, playlist manager and player for DeepSeek Harness, with a left-sidebar entry.",
+  "author": "rhinewg",
+  "homepage": "https://github.com/rhinewg/dsh-music-box#readme",
+  "bugs": {
+    "url": "https://github.com/rhinewg/dsh-music-box/issues"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/rhinewg/dsh-music-box.git"
+  },
   "keywords": [
     "deepseek-harness",
     "dsh",

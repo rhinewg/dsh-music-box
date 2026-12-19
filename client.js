@@ -26,6 +26,9 @@ window.__ModuleLoader__.load({
       forbidden_host: "serverErrorForbidden",
       forbidden_origin: "serverErrorForbidden",
       forbidden_token: "serverErrorForbidden",
+      authentication_required: "serverErrorAuth",
+      forbidden: "serverErrorForbidden",
+      admission_unavailable: "serverErrorAuth",
       range_not_satisfiable: "serverErrorGeneric",
       internal_error: "serverErrorGeneric",
     };
@@ -141,6 +144,7 @@ window.__ModuleLoader__.load({
       serverErrorUnsupportedMedia: "这个文件不是有效的 MP3 音频。",
       serverErrorTooLarge: "请求内容过大，请缩小后重试。",
       serverErrorForbidden: "本地安全校验未通过，请刷新 DSH 后重试。",
+      serverErrorAuth: "需要先登录 DSH 或等待登录检查就绪后重试。",
       serverErrorGeneric: "音乐库暂时无法完成这个操作，请稍后重试。",
       errorPrefix: "操作失败：{message}",
       nowPlaying: "正在播放",
@@ -288,6 +292,7 @@ window.__ModuleLoader__.load({
       serverErrorUnsupportedMedia: "This file is not a valid MP3 audio.",
       serverErrorTooLarge: "The request is too large. Try a smaller input.",
       serverErrorForbidden: "The local security check blocked this change. Refresh DSH and try again.",
+      serverErrorAuth: "Sign in to DSH or wait for its login check to become ready, then try again.",
       serverErrorGeneric: "The music library could not complete this operation.",
       errorPrefix: "Something went wrong: {message}",
       nowPlaying: "Now playing",
@@ -1172,9 +1177,14 @@ window.__ModuleLoader__.load({
         return t("errorPrefix", { message: errorDetail(error) });
       }
 
-      async function request(pathname, { method = "GET", body, auth = true } = {}) {
+      async function request(pathname, options = {}) {
+        return requestOnce(pathname, options, false);
+      }
+
+      async function requestOnce(pathname, { method = "GET", body, auth = true } = {}, retried) {
         const headers = { Accept: "application/json" };
-        if (auth && app.get().token) headers["x-dsh-music-box-token"] = app.get().token;
+        const usedToken = auth ? app.get().token : null;
+        if (usedToken) headers["x-dsh-music-box-token"] = usedToken;
         let payload;
         if (body !== undefined) {
           if (typeof Blob !== "undefined" && body instanceof Blob) {
@@ -1197,6 +1207,15 @@ window.__ModuleLoader__.load({
           data = null;
         }
         if (!response.ok || !data || data.ok !== true) {
+          // Host HMR/reload rotates the CSRF token while an already open page
+          // keeps its old one. Refresh `/state` once and retry this mutation.
+          if (!retried && auth && response.status === 403 && data?.error?.code === "forbidden_token") {
+            await loadState();
+            const freshToken = app.get().token;
+            if (!disposed && freshToken && freshToken !== usedToken) {
+              return requestOnce(pathname, { method, body, auth }, true);
+            }
+          }
           const error = new Error(data?.error?.message || `HTTP ${response.status}`);
           error.status = response.status;
           error.code = data?.error?.code;

@@ -16,7 +16,7 @@ async function start(options = {}) {
     dataDir,
     maxUploadBytes: options.maxUploadBytes ?? 8 * 1024 * 1024,
   });
-  const router = createMusicHandler(store);
+  const router = createMusicHandler(store, 'admission' in options ? { admission: options.admission } : { admission: () => undefined });
   const server = createServer(router.handler);
   await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
   const address = server.address();
@@ -81,7 +81,8 @@ test('MP3 sniffing and tag extraction', async () => {
 });
 
 test('HTTP lifecycle: auth, upload, edit, playlists, range streaming and cleanup', async () => {
-  const ctx = await start();
+  let rejection;
+  const ctx = await start({ admission: () => rejection });
   try {
     const health = await api(ctx, '/health');
     assert.equal(health.response.status, 200);
@@ -94,6 +95,14 @@ test('HTTP lifecycle: auth, upload, edit, playlists, range streaming and cleanup
     assert.equal(initial.json.state.revision, 0);
     assert.ok(initial.json.token.length >= 24);
     assert.equal(initial.json.limits.maxUploadBytes, 8 * 1024 * 1024);
+
+    for (const [status, code] of [[401, 'authentication_required'], [403, 'forbidden'], [503, 'admission_unavailable']]) {
+      rejection = status;
+      const denied = await api(ctx, '/state');
+      assert.equal(denied.response.status, status);
+      assert.equal(denied.json.error.code, code);
+    }
+    rejection = undefined;
 
     const missingToken = await api(ctx, '/playlists', { method: 'POST', token: '', body: { name: 'Blocked' } });
     assert.equal(missingToken.response.status, 403);
@@ -312,6 +321,17 @@ test('concurrent mutations serialize without lost updates', async () => {
     const titles = new Map((await api(ctx, '/state')).json.state.tracks.map((track) => [track.id, track.title]));
     assert.equal(titles.get(trackA), 'A title');
     assert.equal(titles.get(trackB), 'B title');
+  } finally {
+    await ctx.close();
+  }
+});
+
+test('host admission fails closed when no gate is available', async () => {
+  const ctx = await start({ admission: undefined });
+  try {
+    const denied = await api(ctx, '/state');
+    assert.equal(denied.response.status, 503);
+    assert.equal(denied.json.error.code, 'admission_unavailable');
   } finally {
     await ctx.close();
   }

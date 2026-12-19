@@ -8,6 +8,10 @@ const read = (name) => readFile(path.join(root, name), 'utf8');
 
 const pkg = JSON.parse(await read('package.json'));
 assert.equal(pkg.name, 'dsh-music-box');
+assert.match(pkg.version, /^\d+\.\d+\.\d+$/);
+assert.equal(pkg.repository?.url, 'git+https://github.com/rhinewg/dsh-music-box.git');
+assert.ok(pkg.homepage?.startsWith('https://github.com/rhinewg/dsh-music-box'));
+assert.ok(pkg.bugs?.url?.startsWith('https://github.com/rhinewg/dsh-music-box'));
 assert.ok(pkg.dsh?.bundle?.patch, 'bundle patch must be declared');
 assert.equal(pkg.dsh?.client?.platform, 'web');
 assert.ok(pkg.dsh?.client?.immediately, 'client should activate immediately');
