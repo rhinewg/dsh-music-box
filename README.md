@@ -6,6 +6,7 @@
 
 - npm：[dsh-music-box](https://www.npmjs.com/package/dsh-music-box)
 - GitHub：[rhinewg/dsh-music-box](https://github.com/rhinewg/dsh-music-box)
+- Open Plugin Market 收录申请：[issue #1202](https://github.com/polang233/dsh-plugin-index/issues/1202)（审核中）
 
 ![音乐盒图标](./icon.svg)
 

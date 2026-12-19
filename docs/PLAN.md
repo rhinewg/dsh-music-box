@@ -78,4 +78,17 @@ UX 评审（只读子代理）未发现 P0；P1 全部处理：随机播放下�
 - 安装切换：`plugin_manager.remove_bundle('dsh-music-player')` → `install_bundle('D:\dshworkspace\dsh-music-player')`，返回 `application: applied`、`warnings: []`，新包 `dsh-music-box@1.0.0`。
 - 验证：`npm test` 通过（`dsh-music-box@1.0.0`、144 个双语键、4/4 主机测试）；`npm pack --dry-run` 生成 `dsh-music-box@1.0.0` 的 14 个文件且不含 `data/`；实时 slot 仅显示 `dsh-music-box` 为 active；实时库仍为 `tracks=10 / audioFiles=10 / revision=20`，`updatedAt` 未因重装而变化。
 - 清理说明：profile 的 `node_modules/dsh-music-player` 是旧安装遗留的符号链接，删除时被系统拒绝（访问被拒）；它已不在 profile 的依赖列表或插件表中，不会加载。下次有权限时可手动移除该孤立链接。
-- 尚未执行：npm 发布、公开 GitHub 仓库创建、市场收录申请；发布前仍需仓库元数据、宿主认证接入、独立用户数据目录、位图图标/截图与干净 profile 安装验证。
+- 1.0.0 随后已发布到 npm 并创建/推送到公开 GitHub 仓库；1.0.1 收尾见下节。
+
+## 发布收尾与市场提交（2026-12-19）
+
+- 补齐 `package.json`：`version: 1.0.1`、`author`、`repository`、`homepage`、`bugs`；`scripts/check.mjs` 增加这些字段的断言。
+- 宿主认证：`lib/http.js` 的 `createMusicHandler` 增加 fail-closed 的 `admission` 门（未提供时返回 503）。`index.js` 通过 `ctx.inject(['connection', 'connection.authentication'])` 获取宿主认证：优先 `connection.admit`（绝对 URL、Host/Origin、socket、浏览器登录校验），兼容旧版 `connection.requestRejection`；同时保留同源 Origin 校验与每次宿主重启生成的随机操作令牌。新增 401/403/503 拒绝与认证缺失失败关闭的测试。
+- 数据目录：`resolveDataDir` 对 npm 安装版默认使用 `$DSH_HOME/music-box`（未设置时为 `~/.dsh/music-box`），可用 `DSH_MUSIC_BOX_DATA_DIR` 或配置 `dataDir` 覆盖；存在 `<插件目录>/data/state.json` 的本地/旧安装继续使用原目录，避免丢失已有歌曲。
+- HMR 令牌轮换：`client.js` 的请求遇到 `403 forbidden_token` 时重新读取 `/state` 获取新令牌并重试一次。
+- 测试：`npm test` → 静态检查通过（145 双语键、图标、主题令牌、客户端语法），5/5 主机测试通过（含宿主认证拒绝和失败关闭）。`npm pack --dry-run`：14 个文件、`dsh-music-box@1.0.1`。
+- 发布：`npm publish --registry=https://registry.npmjs.org/ --access public` 成功；npm 显示 `1.0.1` 为 `latest`，repository 元数据已包含；干净目录 `npm install dsh-music-box@1.0.1` 成功，`index.js`/`client.js` 语法检查通过。
+- GitHub：commit `f3c7288e7b03b094ab50b8d2de48e4e121334e50`（`Harden host admission and prepare 1.0.1 release`）已推送 `main`，标签 `v1.0.1` 已推送。
+- 实时验证（DSH `0.3.0-rc.4` Desktop）：宿主重载后页面可读取 10 首歌曲；点击播放进入“正在播放”，进度推进到 0:05，点击停止回到 0:00；新建临时歌单“验收临时歌单”，添加 2 首歌曲、上移排序、删除歌单；操作后音乐库仍为 10 首、0 个歌单（用户数据保持）。首次发现 HMR 后旧令牌导致创建歌单 403，随后在客户端增加自动刷新令牌重试并经 HMR 重新验证通过。
+- 市场提交：向 Open Plugin Market（`polang233/dsh-plugin-index`）创建收录申请 [#1202](https://github.com/polang233/dsh-plugin-index/issues/1202)（open，等待维护者审核）。dsh-market/awesome-dsh-plugin 目录尚未提交 PR。
+- 仍未逐项实时验证：实际扬声器出声、拖动进度/音量、上一首/下一首、随机/循环按钮、拖拽导入、歌曲编辑/删除弹窗、明暗主题与窄屏视觉；市场审核结果等待维护者。
