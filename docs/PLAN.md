@@ -90,5 +90,6 @@ UX 评审（只读子代理）未发现 P0；P1 全部处理：随机播放下�
 - 发布：`npm publish --registry=https://registry.npmjs.org/ --access public` 成功；npm 显示 `1.0.1` 为 `latest`，repository 元数据已包含；干净目录 `npm install dsh-music-box@1.0.1` 成功，`index.js`/`client.js` 语法检查通过。
 - GitHub：commit `f3c7288e7b03b094ab50b8d2de48e4e121334e50`（`Harden host admission and prepare 1.0.1 release`）已推送 `main`，标签 `v1.0.1` 已推送。
 - 实时验证（DSH `0.3.0-rc.4` Desktop）：宿主重载后页面可读取 10 首歌曲；点击播放进入“正在播放”，进度推进到 0:05，点击停止回到 0:00；新建临时歌单“验收临时歌单”，添加 2 首歌曲、上移排序、删除歌单；操作后音乐库仍为 10 首、0 个歌单（用户数据保持）。首次发现 HMR 后旧令牌导致创建歌单 403，随后在客户端增加自动刷新令牌重试并经 HMR 重新验证通过。
-- 市场提交：向 Open Plugin Market（`polang233/dsh-plugin-index`）创建收录申请 [#1202](https://github.com/polang233/dsh-plugin-index/issues/1202)（open，等待维护者审核）。dsh-market/awesome-dsh-plugin 目录尚未提交 PR。
+- 市场提交：向 Open Plugin Market（`polang233/dsh-plugin-index`）创建收录申请 [#1202](https://github.com/polang233/dsh-plugin-index/issues/1202)（open，等待维护者审核）。
+- dsh-market 目录提交：创建 fork `rhinewg/awesome-dsh-plugin`，在分支 `add-dsh-music-box` 仅新增 `data/plugins/rhinewg__dsh-music-box.yml`（category `ui`，中英文描述）；本地 `npm ci` 后运行 `node scripts/generate-readme.mjs` 校验通过，并回退生成的两个 README，只保留一个条目文件；已创建 PR [#24530](https://github.com/awesome-dsh-plugin/awesome-dsh-plugin/pull/24530)（open，CI 检查中）。
 - 仍未逐项实时验证：实际扬声器出声、拖动进度/音量、上一首/下一首、随机/循环按钮、拖拽导入、歌曲编辑/删除弹窗、明暗主题与窄屏视觉；市场审核结果等待维护者。
