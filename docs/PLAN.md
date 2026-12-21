@@ -93,3 +93,17 @@ UX 评审（只读子代理）未发现 P0；P1 全部处理：随机播放下�
 - 市场提交：向 Open Plugin Market（`polang233/dsh-plugin-index`）创建收录申请 [#1202](https://github.com/polang233/dsh-plugin-index/issues/1202)（open，等待维护者审核）。
 - dsh-market 目录提交：创建 fork `rhinewg/awesome-dsh-plugin`，在分支 `add-dsh-music-box` 仅新增 `data/plugins/rhinewg__dsh-music-box.yml`（category `ui`，中英文描述）；本地 `npm ci` 后运行 `node scripts/generate-readme.mjs` 校验通过，并回退生成的两个 README，只保留一个条目文件；已创建 PR [#24530](https://github.com/awesome-dsh-plugin/awesome-dsh-plugin/pull/24530)（open，CI 检查中）。
 - 仍未逐项实时验证：实际扬声器出声、拖动进度/音量、上一首/下一首、随机/循环按钮、拖拽导入、歌曲编辑/删除弹窗、明暗主题与窄屏视觉；市场审核结果等待维护者。
+
+## 多格式音频支持（1.1.0，2026-12-21）
+
+- 目标：把插件从“仅 MP3”扩展到常用音频格式 MP3 / FLAC / WAV / OGG / Opus / M4A，保持主机端零第三方依赖。
+- 新增 `lib/audio-formats.js`：
+  - 格式表 `AUDIO_FORMATS`（扩展名、MIME、标签）；存储扩展名即格式 id（`.mp3` / `.flac` / `.wav` / `.ogg` / `.opus` / `.m4a`）。
+  - 魔数识别：`fLaC`、`RIFF`+`WAVE`、`OggS`（首包 `OpusHead` 区分 Opus）、ISO BMFF `ftyp`/`moov`/`mdat`、MP3 帧同步/ID3（复用 `mp3.js`）；扩展名白名单 + 内容嗅探双重校验，内容识别结果优先于扩展名。
+  - 尽力而为标签解析：FLAC 元数据块 Vorbis Comment；OGG/Opus 页结构遍历 + `\x03vorbis`（7 字节）/`OpusTags`（8 字节）标记；WAV 按块步进（不加载音频数据）解析 LIST/INFO 与 bext，文本优先 UTF-8、回退 latin1；M4A 按 size 步进顶层 box 跳过 mdat，读取 moov/udta/meta/ilst 的 ©nam、©ART、©alb，`data` 子原子前导按 0/4/8 字节探测。所有解析失败均回退空标签（文件名兜底，可在界面修正）。
+- `lib/music-store.js`：曲目记录新增 `format` 字段；`init()` 对无 `format` 的旧记录按 MP3 兼容读取；上传按格式落盘 `tracks/<id>.<ext>`；删除按记录格式清理对应文件；`audioFile()` 返回 `format`。旧数据无需迁移、文件不改动。
+- `lib/http.js`：上传校验改为扩展名白名单（`.mp3` `.flac` `.wav` `.ogg` `.oga` `.opus` `.m4a` `.m4b` `.mp4`）+ 内容嗅探；音频流 `Content-Type` 按格式映射（audio/mpeg、audio/flac、audio/wav、audio/ogg、audio/mp4）。
+- `client.js`：文件选择 `accept` 扩展全部受支持格式；拖拽/选择过滤改为扩展名白名单（`audio/*` MIME 兜底）；`importMp3`→`importAudio`、`toastImportNonMp3`→`toastImportUnsupported` 键改名，中英文案全部更新为通用音频措辞并列出支持格式。
+- 测试：新增合成夹具构造器（FLAC 元数据块、WAV LIST/INFO、OGG 页、Opus 页、M4A box 树）与 3 组测试——格式识别与标签解析、多格式上传/按格式流式播放/误导扩展名/删除清理、旧状态兼容；`npm test` 8/8 通过（含原 5 组）。过程中修复两个真实缺陷：Ogg Vorbis Comment 标记按 7 字节（而非 8 字节）跳读；WAV INFO 文本 UTF-8 优先解码。
+- 版本 `1.1.0`；README / DETAIL / locale meta 同步更新。
+- 发布收尾：新增 `CHANGELOG.md` 版本说明（并入 npm `files`）；`npm publish` 成功，npm latest 为 `dsh-music-box@1.1.0`；git 标签 `v1.1.0` 并推送 GitHub。

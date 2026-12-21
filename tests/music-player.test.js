@@ -1,14 +1,137 @@
 import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
-import { mkdtemp, readFile, rm, stat } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import { createMusicHandler } from '../lib/http.js';
+import { detectAudioFormatBytes, readAudioTags } from '../lib/audio-formats.js';
 import { looksLikeMp3Bytes, parseId3v1, readMp3Tags } from '../lib/mp3.js';
 import { MusicStore } from '../lib/music-store.js';
 
 const fixture = (name) => readFile(new URL(`./fixtures/${name}`, import.meta.url));
+
+/** Minimal synthetic audio containers for format sniffing / tag-parsing tests. */
+function vorbisCommentBody({ title, artist, album }) {
+  const comments = [];
+  if (title) comments.push(`TITLE=${title}`);
+  if (artist) comments.push(`ARTIST=${artist}`);
+  if (album) comments.push(`ALBUM=${album}`);
+  const parts = [];
+  const vendor = Buffer.from('dsh-music-box-test', 'utf8');
+  const vendorLen = Buffer.alloc(4);
+  vendorLen.writeUIntLE(vendor.length, 0, 4);
+  parts.push(vendorLen, vendor);
+  const count = Buffer.alloc(4);
+  count.writeUIntLE(comments.length, 0, 4);
+  parts.push(count);
+  for (const comment of comments) {
+    const body = Buffer.from(comment, 'utf8');
+    const len = Buffer.alloc(4);
+    len.writeUIntLE(body.length, 0, 4);
+    parts.push(len, body);
+  }
+  return Buffer.concat(parts);
+}
+
+function buildFlac(tags) {
+  const block = (type, payload, isLast) => {
+    const header = Buffer.alloc(4);
+    header[0] = (isLast ? 0x80 : 0) | type;
+    header.writeUIntBE(payload.length, 1, 3);
+    return Buffer.concat([header, payload]);
+  };
+  return Buffer.concat([
+    Buffer.from('fLaC', 'latin1'),
+    block(0, Buffer.alloc(34), false),
+    block(4, vorbisCommentBody(tags), true),
+  ]);
+}
+
+function buildWav(tags) {
+  const le32 = (value) => {
+    const buffer = Buffer.alloc(4);
+    buffer.writeUIntLE(value, 0, 4);
+    return buffer;
+  };
+  const infoChunk = (id, text) => {
+    const body = Buffer.from(`${text}\0`, 'utf8');
+    const padded = body.length % 2 ? Buffer.concat([body, Buffer.from([0])]) : body;
+    return Buffer.concat([Buffer.from(id, 'latin1'), le32(padded.length), padded]);
+  };
+  const infoBody = Buffer.concat([
+    Buffer.from('INFO', 'latin1'),
+    infoChunk('INAM', tags.title),
+    infoChunk('IART', tags.artist),
+    infoChunk('IPRD', tags.album),
+  ]);
+  const fmtBody = Buffer.alloc(16);
+  fmtBody.writeUIntLE(1, 0, 2);
+  fmtBody.writeUIntLE(1, 2, 2);
+  fmtBody.writeUIntLE(44100, 4, 4);
+  fmtBody.writeUIntLE(88200, 8, 4);
+  fmtBody.writeUIntLE(2, 12, 2);
+  fmtBody.writeUIntLE(16, 14, 2);
+  const riffBody = Buffer.concat([
+    Buffer.from('WAVE', 'latin1'),
+    Buffer.from('fmt ', 'latin1'), le32(16), fmtBody,
+    Buffer.from('LIST', 'latin1'), le32(infoBody.length), infoBody,
+    Buffer.from('data', 'latin1'), le32(4), Buffer.alloc(4),
+  ]);
+  return Buffer.concat([Buffer.from('RIFF', 'latin1'), le32(riffBody.length), riffBody]);
+}
+
+function buildOggPage(payload, seq) {
+  const segments = [];
+  let remaining = payload.length;
+  while (remaining >= 255) {
+    segments.push(255);
+    remaining -= 255;
+  }
+  segments.push(remaining);
+  const header = Buffer.alloc(27);
+  header.write('OggS', 0, 'latin1');
+  header[4] = 0;
+  header[5] = seq === 0 ? 0x01 : 0x00;
+  header.writeBigUInt64LE(0n, 6);
+  header.writeUInt32LE(1, 14);
+  header.writeUInt32LE(seq, 18);
+  header.writeUInt32LE(0, 22);
+  header[26] = segments.length;
+  return Buffer.concat([header, Buffer.from(segments), payload]);
+}
+
+function buildOgg({ opus, ...tags }) {
+  const identification = opus
+    ? Buffer.concat([Buffer.from('OpusHead', 'latin1'), Buffer.from([1, 2, 0, 0, 0, 0xb8, 0xbb, 0, 0, 0])])
+    : Buffer.concat([Buffer.from([0x01]), Buffer.from('vorbis', 'latin1'), Buffer.alloc(22)]);
+  const marker = opus ? Buffer.from('OpusTags', 'latin1') : Buffer.concat([Buffer.from([0x03]), Buffer.from('vorbis', 'latin1')]);
+  return Buffer.concat([
+    buildOggPage(identification, 0),
+    buildOggPage(Buffer.concat([marker, vorbisCommentBody(tags)]), 1),
+  ]);
+}
+
+function buildM4a(tags) {
+  const box = (type, ...payloads) => {
+    const body = Buffer.concat(payloads);
+    const header = Buffer.alloc(8);
+    header.writeUInt32BE(body.length + 8, 0);
+    header.write(type, 4, 'latin1');
+    return Buffer.concat([header, body]);
+  };
+  const dataAtom = (text) => box('data', Buffer.alloc(8), Buffer.from(text, 'utf8'));
+  const ilst = box('ilst',
+    box('\u00a9nam', dataAtom(tags.title)),
+    box('\u00a9ART', dataAtom(tags.artist)),
+    box('\u00a9alb', dataAtom(tags.album)),
+  );
+  const ftyp = box('ftyp', Buffer.from('M4A ', 'latin1'), Buffer.alloc(4), Buffer.from('M4A mp42', 'latin1'));
+  const moov = box('moov', box('udta', box('meta', Buffer.alloc(4), ilst)));
+  return Buffer.concat([ftyp, moov]);
+}
+
+const TEST_TAGS = { title: '测试曲', artist: '测试艺术家', album: '测试专辑' };
 
 async function start(options = {}) {
   const dataDir = options.dataDir ?? await mkdtemp(path.join(os.tmpdir(), 'dsh-music-box-test-'));
@@ -78,6 +201,126 @@ test('MP3 sniffing and tag extraction', async () => {
     album: 'Legacy album',
     version: 1,
   });
+});
+
+test('audio format detection and best-effort tag parsing', async () => {
+  const dir = await mkdtemp(path.join(os.tmpdir(), 'dsh-audio-formats-'));
+  try {
+    const flac = buildFlac(TEST_TAGS);
+    const wav = buildWav(TEST_TAGS);
+    const ogg = buildOgg(TEST_TAGS);
+    const opus = buildOgg({ opus: true, ...TEST_TAGS });
+    const m4a = buildM4a(TEST_TAGS);
+    assert.equal(detectAudioFormatBytes(flac), 'flac');
+    assert.equal(detectAudioFormatBytes(wav), 'wav');
+    assert.equal(detectAudioFormatBytes(ogg), 'ogg');
+    assert.equal(detectAudioFormatBytes(opus), 'opus');
+    assert.equal(detectAudioFormatBytes(m4a), 'm4a');
+    assert.equal(detectAudioFormatBytes(await fixture('tone-a.mp3')), 'mp3');
+    assert.equal(detectAudioFormatBytes(Buffer.from('definitely not audio')), null);
+
+    for (const [name, bytes, format] of [
+      ['tone.flac', flac, 'flac'],
+      ['tone.wav', wav, 'wav'],
+      ['tone.ogg', ogg, 'ogg'],
+      ['tone.opus', opus, 'opus'],
+      ['tone.m4a', m4a, 'm4a'],
+    ]) {
+      const filePath = path.join(dir, name);
+      await writeFile(filePath, bytes);
+      const detected = await import('../lib/audio-formats.js').then((mod) => mod.detectAudioFormatFile(filePath));
+      assert.equal(detected, format, `${name} detection`);
+      assert.deepEqual(await readAudioTags(filePath, format), TEST_TAGS, `${name} tags`);
+    }
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+test('HTTP lifecycle across supported audio formats', async () => {
+  const ctx = await start();
+  try {
+    const flac = buildFlac({ title: 'FLAC 曲', artist: 'FLAC 艺术家', album: 'FLAC 专辑' });
+    const wav = buildWav({ title: 'WAV 曲', artist: 'WAV 艺术家', album: 'WAV 专辑' });
+    const ogg = buildOgg({ title: 'OGG 曲', artist: 'OGG 艺术家', album: 'OGG 专辑' });
+    const opus = buildOgg({ opus: true, title: 'Opus 曲', artist: 'Opus 艺术家', album: 'Opus 专辑' });
+    const m4a = buildM4a({ title: 'M4A 曲', artist: 'M4A 艺术家', album: 'M4A 专辑' });
+
+    const uploaded = [];
+    for (const [name, bytes, format, mime, expectedTitle] of [
+      ['song.flac', flac, 'flac', 'audio/flac', 'FLAC 曲'],
+      ['song.wav', wav, 'wav', 'audio/wav', 'WAV 曲'],
+      ['song.ogg', ogg, 'ogg', 'audio/ogg', 'OGG 曲'],
+      ['song.opus', opus, 'opus', 'audio/ogg', 'Opus 曲'],
+      ['song.m4a', m4a, 'm4a', 'audio/mp4', 'M4A 曲'],
+    ]) {
+      const created = await upload(ctx, name, bytes);
+      assert.equal(created.response.status, 201, `${name} upload`);
+      assert.equal(created.json.track.format, format, `${name} format`);
+      assert.equal(created.json.track.title, expectedTitle, `${name} tag title`);
+      uploaded.push(created.json.track);
+      const audio = await api(ctx, `/tracks/${created.json.track.id}/audio`, { headers: { range: 'bytes=0-3' } });
+      assert.equal(audio.response.status, 206, `${name} range`);
+      assert.equal(audio.response.headers.get('content-type'), mime, `${name} mime`);
+    }
+
+    // Content sniffing wins over a misleading extension.
+    const mislabeled = await upload(ctx, 'misleading.mp3', buildFlac({ title: '假 MP3', artist: '', album: '' }));
+    assert.equal(mislabeled.response.status, 201);
+    assert.equal(mislabeled.json.track.format, 'flac');
+
+    // Unsupported extensions are rejected before content is processed.
+    const rejected = await upload(ctx, 'notes.txt', Buffer.from('hello'));
+    assert.equal(rejected.response.status, 400);
+    assert.equal(rejected.json.error.code, 'invalid_file');
+
+    // Deleting a non-MP3 track removes its format-specific file.
+    const flacTrack = uploaded.find((track) => track.format === 'flac');
+    const removed = await api(ctx, `/tracks/${flacTrack.id}`, { method: 'DELETE' });
+    assert.equal(removed.response.status, 200);
+    await assert.rejects(stat(path.join(ctx.store.tracksDir, `${flacTrack.id}.flac`)));
+    const remaining = (await api(ctx, '/state')).json.state.tracks;
+    assert.ok(!remaining.some((track) => track.id === flacTrack.id));
+    assert.equal(remaining.length, 5);
+  } finally {
+    await ctx.close();
+  }
+});
+
+test('legacy state without format fields still loads as MP3', async () => {
+  const dir = await mkdtemp(path.join(os.tmpdir(), 'dsh-music-box-legacy-'));
+  try {
+    await mkdir(path.join(dir, 'tracks'), { recursive: true });
+    const id = 'trk_legacy000000000000000000000000';
+    await writeFile(path.join(dir, 'tracks', `${id}.mp3`), await fixture('tone-a.mp3'));
+    await writeFile(path.join(dir, 'state.json'), JSON.stringify({
+      version: 1,
+      revision: 7,
+      updatedAt: new Date().toISOString(),
+      tracks: [{
+        id,
+        title: 'Legacy',
+        artist: '',
+        album: '',
+        originalName: 'legacy.mp3',
+        size: 123,
+        sha256: '',
+        durationSec: null,
+        addedAt: new Date().toISOString(),
+        updatedAt: new Date().toISOString(),
+      }],
+      playlists: [],
+    }), 'utf8');
+    const store = new MusicStore({ dataDir: dir });
+    const state = await store.read();
+    assert.equal(state.tracks.length, 1);
+    assert.equal(state.tracks[0].format, 'mp3');
+    const audio = await store.audioFile(id);
+    assert.equal(audio.format, 'mp3');
+    assert.ok(audio.filePath.endsWith('.mp3'));
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
 });
 
 test('HTTP lifecycle: auth, upload, edit, playlists, range streaming and cleanup', async () => {

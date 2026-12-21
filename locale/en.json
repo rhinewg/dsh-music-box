@@ -1,7 +1,7 @@
 {
   "meta": {
     "title": "Music box",
-    "description": "Manage a local MP3 library and playlists from the DSH left sidebar. Import tracks, edit metadata, create and rename playlists, reorder songs, and control playback, seeking, volume, shuffle, and repeat modes. Files stay in the plugin's local data directory and are never uploaded to the internet.",
+    "description": "Manage a local music library and playlists from the DSH left sidebar. Supports MP3, FLAC, WAV, OGG, Opus, and M4A: import tracks, edit metadata, create and rename playlists, reorder songs, and control playback, seeking, volume, shuffle, and repeat modes. Files stay in the plugin's local data directory and are never uploaded to the internet.",
     "detail": "docs/DETAIL.md"
   }
 }

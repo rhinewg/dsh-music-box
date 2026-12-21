@@ -1,7 +1,7 @@
 {
   "name": "dsh-music-box",
-  "version": "1.0.1",
-  "description": "Local MP3 library, playlist manager and player for DeepSeek Harness, with a left-sidebar entry.",
+  "version": "1.1.0",
+  "description": "Local music library (MP3 / FLAC / WAV / OGG / Opus / M4A), playlist manager and player for DeepSeek Harness, with a left-sidebar entry.",
   "author": "rhinewg",
   "homepage": "https://github.com/rhinewg/dsh-music-box#readme",
   "bugs": {
@@ -17,6 +17,12 @@
     "dsh-plugin",
     "music",
     "mp3",
+    "audio",
+    "flac",
+    "wav",
+    "ogg",
+    "opus",
+    "m4a",
     "player",
     "playlist"
   ],
@@ -38,6 +44,7 @@
     "icon.svg",
     "cordis.patch.yml",
     "README.md",
+    "CHANGELOG.md",
     "LICENSE"
   ],
   "engines": {

@@ -12,6 +12,7 @@ window.__ModuleLoader__.load({
     const PREF_KEY = "dsh-music-box:prefs:v1";
     const LEGACY_PREF_KEY = "dsh-music-player:prefs:v1";
     const DEFAULT_MAX_UPLOAD = 256 * 1024 * 1024;
+    const SUPPORTED_IMPORT_EXTENSIONS = [".mp3", ".flac", ".wav", ".ogg", ".oga", ".opus", ".m4a", ".m4b", ".mp4"];
     const REPEAT_MODES = ["off", "all", "one"];
     const ERROR_DETAIL_KEYS = {
       invalid_input: "serverErrorInvalidInput",
@@ -35,9 +36,9 @@ window.__ModuleLoader__.load({
 
     const ZH = {
       brand: "音乐盒",
-      brandSubtitle: "本地 MP3 · 播放列表",
+      brandSubtitle: "本地音频 · 播放列表",
       navTitle: "音乐盒",
-      importMp3: "导入 MP3",
+      importAudio: "导入音频",
       importing: "正在导入 {current} / {total}：{name}",
       loading: "正在读取音乐库…",
       loadErrorTitle: "音乐库暂时无法打开",
@@ -48,7 +49,7 @@ window.__ModuleLoader__.load({
       newPlaylist: "新建播放列表",
       noPlaylists: "还没有播放列表",
       allTracks: "全部歌曲",
-      librarySubtitle: "把喜欢的 MP3 收进这里，离线也能播放。",
+      librarySubtitle: "把喜欢的音乐收进这里，离线也能播放。",
       searchLibrary: "搜索歌曲、艺术家或专辑",
       searchPlaylist: "在歌单中搜索",
       sortRecent: "最近添加",
@@ -57,10 +58,10 @@ window.__ModuleLoader__.load({
       sortDuration: "按时长排序",
       sortLabel: "排序方式",
       clearSearch: "清除搜索",
-      emptyLibraryTitle: "把第一首 MP3 放进来",
-      emptyLibraryBody: "点击右上角的「导入 MP3」，或直接把文件拖到这里。歌曲只保存在这台电脑上。",
+      emptyLibraryTitle: "把第一首音乐放进来",
+      emptyLibraryBody: "点击右上角的「导入音频」，或直接把文件拖到这里。支持 MP3 / FLAC / WAV / OGG / Opus / M4A，歌曲只保存在这台电脑上。",
       dropHint: "支持多选，单个文件上限 {size}",
-      dropOverlay: "松开鼠标即可导入 MP3",
+      dropOverlay: "松开鼠标即可导入音频",
       noResultsTitle: "没有找到匹配的歌曲",
       noResultsBody: "换个关键词试试，或清除搜索条件。",
       tableTrack: "歌曲",
@@ -112,7 +113,7 @@ window.__ModuleLoader__.load({
       selectedCount: "已选 {count} 首",
       addSelected: "添加 {count} 首",
       addSelectedNone: "添加歌曲",
-      noLibrarySongs: "音乐库里还没有歌曲，先去导入 MP3 吧。",
+      noLibrarySongs: "音乐库里还没有歌曲，先去导入音乐吧。",
       selectTrack: "选择「{name}」",
       confirmDeleteTrackTitle: "从音乐库删除这首歌？",
       confirmDeleteTrackBody: "「{name}」的音频文件会一并删除，并从所有播放列表中移除。此操作无法撤销。",
@@ -132,16 +133,16 @@ window.__ModuleLoader__.load({
       toastImportDone: "已导入 {count} 首歌曲",
       toastImportDoneDup: "已导入 {count} 首，另有 {duplicates} 首已存在",
       toastImportFailed: "{count} 个文件导入失败：{detail}",
-      toastImportNonMp3: "已忽略 {count} 个非 MP3 文件",
+      toastImportUnsupported: "已忽略 {count} 个不支持的文件",
       toastFileTooLarge: "「{name}」超过 {size} 的单个文件上限",
       toastPlaybackError: "这首歌无法播放，文件可能已损坏或丢失。",
-      toastEmptyPlay: "音乐库还是空的，先导入一首 MP3 吧。",
+      toastEmptyPlay: "音乐库还是空的，先导入一首音乐吧。",
       toastGenericError: "操作没有完成，请重试。",
       serverErrorInvalidInput: "请检查填写的内容后重试。",
       serverErrorNotFound: "这项内容已不存在，请刷新后重试。",
-      serverErrorInvalidFile: "只能导入扩展名为 .mp3 的文件。",
+      serverErrorInvalidFile: "只能导入 MP3 / FLAC / WAV / OGG / Opus / M4A 音频文件。",
       serverErrorFileTooLarge: "文件过大，请检查单个文件上限。",
-      serverErrorUnsupportedMedia: "这个文件不是有效的 MP3 音频。",
+      serverErrorUnsupportedMedia: "这个文件不是受支持的音频格式。",
       serverErrorTooLarge: "请求内容过大，请缩小后重试。",
       serverErrorForbidden: "本地安全校验未通过，请刷新 DSH 后重试。",
       serverErrorAuth: "需要先登录 DSH 或等待登录检查就绪后重试。",
@@ -183,9 +184,9 @@ window.__ModuleLoader__.load({
 
     const EN = {
       brand: "Music box",
-      brandSubtitle: "Local MP3 · Playlists",
+      brandSubtitle: "Local Audio · Playlists",
       navTitle: "Music box",
-      importMp3: "Import MP3",
+      importAudio: "Import audio",
       importing: "Importing {current} of {total}: {name}",
       loading: "Loading your library…",
       loadErrorTitle: "Couldn’t open the music library",
@@ -196,7 +197,7 @@ window.__ModuleLoader__.load({
       newPlaylist: "New playlist",
       noPlaylists: "No playlists yet",
       allTracks: "All tracks",
-      librarySubtitle: "Keep your MP3s here. They play offline.",
+      librarySubtitle: "Keep your music here. It plays offline.",
       searchLibrary: "Search tracks, artists, or albums",
       searchPlaylist: "Search this playlist",
       sortRecent: "Recently added",
@@ -205,10 +206,10 @@ window.__ModuleLoader__.load({
       sortDuration: "Duration",
       sortLabel: "Sort by",
       clearSearch: "Clear search",
-      emptyLibraryTitle: "Add your first MP3",
-      emptyLibraryBody: "Use Import MP3 in the top-right corner, or drop files right here. Songs stay on this computer.",
+      emptyLibraryTitle: "Add your first track",
+      emptyLibraryBody: "Use Import audio in the top-right corner, or drop files right here. MP3, FLAC, WAV, OGG, Opus and M4A are supported. Songs stay on this computer.",
       dropHint: "Multiple files supported, up to {size} each",
-      dropOverlay: "Drop to import MP3 files",
+      dropOverlay: "Drop to import audio",
       noResultsTitle: "No matching tracks",
       noResultsBody: "Try another keyword, or clear the search.",
       tableTrack: "Track",
@@ -260,7 +261,7 @@ window.__ModuleLoader__.load({
       selectedCount: "{count} selected",
       addSelected: "Add {count}",
       addSelectedNone: "Add songs",
-      noLibrarySongs: "Your library is empty. Import MP3 files first.",
+      noLibrarySongs: "Your library is empty. Import some audio first.",
       selectTrack: "Select “{name}”",
       confirmDeleteTrackTitle: "Remove this song from your library?",
       confirmDeleteTrackBody: "The audio file for “{name}” will be deleted and removed from every playlist. This cannot be undone.",
@@ -280,16 +281,16 @@ window.__ModuleLoader__.load({
       toastImportDone: "Imported {count} songs",
       toastImportDoneDup: "Imported {count}; {duplicates} already in your library",
       toastImportFailed: "{count} files failed to import: {detail}",
-      toastImportNonMp3: "Ignored {count} non-MP3 files",
+      toastImportUnsupported: "Ignored {count} unsupported files",
       toastFileTooLarge: "“{name}” is larger than the {size} per-file limit",
       toastPlaybackError: "This track could not be played. The file may be damaged or missing.",
-      toastEmptyPlay: "Your library is empty. Import an MP3 first.",
+      toastEmptyPlay: "Your library is empty. Import a track first.",
       toastGenericError: "That didn’t work. Please try again.",
       serverErrorInvalidInput: "Check the entered text and try again.",
       serverErrorNotFound: "That item no longer exists. Refresh and try again.",
-      serverErrorInvalidFile: "Only .mp3 files can be imported.",
+      serverErrorInvalidFile: "Only MP3 / FLAC / WAV / OGG / Opus / M4A audio files can be imported.",
       serverErrorFileTooLarge: "This file is too large. Check the per-file upload limit.",
-      serverErrorUnsupportedMedia: "This file is not a valid MP3 audio.",
+      serverErrorUnsupportedMedia: "This file is not a supported audio format.",
       serverErrorTooLarge: "The request is too large. Try a smaller input.",
       serverErrorForbidden: "The local security check blocked this change. Refresh DSH and try again.",
       serverErrorAuth: "Sign in to DSH or wait for its login check to become ready, then try again.",
@@ -1767,7 +1768,10 @@ window.__ModuleLoader__.load({
         let ignored = 0;
         const failures = [];
         for (const file of files) {
-          if (!/\.mp3$/i.test(file.name || "")) {
+          const lowerName = (file.name || "").toLowerCase();
+          const knownExtension = SUPPORTED_IMPORT_EXTENSIONS.some((extension) => lowerName.endsWith(extension));
+          const audioMime = typeof file.type === "string" && file.type.startsWith("audio/");
+          if (!knownExtension && !audioMime) {
             ignored += 1;
             continue;
           }
@@ -1777,7 +1781,7 @@ window.__ModuleLoader__.load({
           }
           valid.push(file);
         }
-        if (ignored > 0) toast(t("toastImportNonMp3", { count: ignored }), "warn");
+        if (ignored > 0) toast(t("toastImportUnsupported", { count: ignored }), "warn");
         let imported = 0;
         let duplicates = 0;
         for (let i = 0; i < valid.length; i += 1) {
@@ -2864,7 +2868,7 @@ window.__ModuleLoader__.load({
       },
       h("style", null, STYLES),
       h("input", {
-        ref: fileInputRef, type: "file", accept: ".mp3,audio/mpeg", multiple: true,
+        ref: fileInputRef, type: "file", accept: ".mp3,.flac,.wav,.ogg,.oga,.opus,.m4a,.m4b,.mp4,audio/mpeg,audio/flac,audio/wav,audio/ogg,audio/opus,audio/mp4", multiple: true,
         className: "dmp-hidden-input", tabIndex: -1, "aria-hidden": true, onChange: onFileInput,
       }),
       h("header", { className: "dmp-header" },
@@ -2877,8 +2881,8 @@ window.__ModuleLoader__.load({
           h("button", {
             type: "button", className: "dmp-btn dmp-primary", onClick: openFilePicker,
             disabled: app.phase !== "ready" || !!app.upload,
-            "aria-label": t("importMp3"), title: t("importMp3"),
-          }, icon("upload", 16), h("span", { className: "dmp-import-label" }, t("importMp3"))))),
+            "aria-label": t("importAudio"), title: t("importAudio"),
+          }, icon("upload", 16), h("span", { className: "dmp-import-label" }, t("importAudio"))))),
       app.upload
         ? h("div", { className: "dmp-upload-bar", role: "status" },
           h("span", { className: "dmp-spinner", "aria-hidden": true }),
