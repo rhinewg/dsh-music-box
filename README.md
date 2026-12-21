@@ -35,7 +35,7 @@
 ### 从 npm 安装（推荐）
 
 ```powershell
-dsh plugin --profile desktop add dsh-music-box@1.1.0
+dsh plugin --profile desktop add dsh-music-box@1.2.0
 ```
 
 也可以在 DSH 的 **Plugins → Add plugin** 中选择 `dsh-music-box`。刚发布不满 24 小时的版本建议写明版本号。
