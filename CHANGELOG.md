@@ -2,6 +2,32 @@
 
 本文件记录项目的所有重要变更。版本号遵循[语义化版本](https://semver.org/lang/zh-CN/)，格式基于 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)。版本日期对应 npm 发布与 git 标签。
 
+## [1.2.0] - 2026-12-21
+
+本版本的主旨是 **一边听歌，一边工作**：智能体可以直接操作音乐盒——你在 DSH 里工作、与智能体对话时，随口一句“播放音乐”“下一首”就能控制曲库和播放，不必停下工作去切界面。
+
+### 新增
+
+- **智能体工具 `music_box`**：经 `ctx.tools` 注册，单个工具、以 `action` 参数区分 16 种操作。
+  - 曲库管理（主机端 `MusicStore` 直接操作、立即生效）：`list` 列歌、`search` 搜索、`import` 从本地路径导入音频、`update` 改元数据、`remove` 删除、`playlists` / `create_playlist` / `add_to_playlist` / `remove_from_playlist` 歌单管理。
+  - 播放控制（经命令队列下发）：`play`（可指定曲目或随机）、`pause`、`stop`、`next`、`previous`、`playback` 查询当前播放。
+- **播放命令桥** `lib/playback-commands.js`：声音只存在于浏览器客户端，而智能体工具运行在主机端——工具把播放意图写入内存命令队列，客户端轮询领取（`GET /playback/commands`）、执行并回执（`POST /playback/ack`），同时回报播放状态（`POST /playback/state`）供 `playback` 操作读取“正在播放什么”。命令约 2 分钟过期、队列上限 20 条、状态不持久化。
+- **本地导入** `import` 操作：复用上传管线（魔数识别 + 标签解析 + 去重提交），把源文件复制到临时目录后导入，不移动用户原文件。
+- `tests/agent-tool.test.js` 新增 8 组测试（命令队列入队/上限/回执/TTL/状态上报、工具分发、本地导入与重复拒绝、改元数据与删除、歌单、HTTP 播放端点、CSRF 令牌校验）；`npm test` 现运行两个测试文件，16/16 通过。
+
+### 变更
+
+- `lib/http.js` 新增 `/playback/*` 端点（commands / ack / state），写端点仍需操作令牌。
+- `client.js` 新增播放命令轮询（约每 4 秒一次，随客户端运行时挂载启动、dispose 清理），执行并回执命令、状态变化时才上报。
+- `index.js` 经 `ctx.get('tools')` 优雅注册工具（无 tools 服务的 profile 中插件仍正常提供 HTTP API）。
+- README、`docs/DETAIL.md`、locale 元数据同步智能体控制与“一边听歌一边工作”主旨。
+
+### 已知边界
+
+- 播放控制依赖音乐盒客户端在线且为最新：更新插件后需刷新一次 DSH 页面以加载新客户端（含轮询逻辑），否则播放命令不会被执行。
+- 命令下发到出声有几秒延迟（轮询间隔约 4 秒）；客户端不在线时命令约 2 分钟后作废。
+- 曲库类操作在主机端立即生效，不依赖客户端刷新；只要 DSH 页面开着，音乐面板未打开也可后台播放。
+
 ## [1.1.0] - 2026-12-21
 
 ### 新增
