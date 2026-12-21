@@ -4,6 +4,8 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createMusicHandler } from './lib/http.js';
 import { DEFAULT_MAX_UPLOAD_BYTES, MusicStore } from './lib/music-store.js';
+import { PlaybackCommands } from './lib/playback-commands.js';
+import { createMusicBoxTool } from './lib/music-tools.js';
 
 const PACKAGE_DIR = path.dirname(fileURLToPath(import.meta.url));
 
@@ -38,6 +40,7 @@ export function apply(ctx, config = {}) {
     : DEFAULT_MAX_UPLOAD_BYTES;
 
   const store = new MusicStore({ dataDir, maxUploadBytes });
+  const playback = new PlaybackCommands();
   let advertisedOrigin = '';
   try {
     advertisedOrigin = ctx.webServer.getOrigin?.() ?? ctx.get?.('webApp')?.getAdvertisedUrl?.() ?? '';
@@ -81,6 +84,7 @@ export function apply(ctx, config = {}) {
   const router = createMusicHandler(store, {
     advertisedOrigin,
     admission: (req) => (admissionGate ? admissionGate(req) : 503),
+    playback,
   });
 
   ctx.effect(
@@ -91,5 +95,12 @@ export function apply(ctx, config = {}) {
     }),
     'dsh-music-box: HTTP routes',
   );
+  // Expose the music box to the agent as a single tool. `tools` is optional,
+  // so the plugin keeps serving its HTTP API in profiles without it.
+  const tools = ctx.get('tools');
+  if (tools && typeof tools.register === 'function') {
+    const tool = createMusicBoxTool({ store, playback });
+    ctx.effect(() => tools.register(tool), 'dsh-music-box: agent tool');
+  }
   ctx.logger?.info?.(`[dsh-music-box] music library ready at ${dataDir}`);
 }

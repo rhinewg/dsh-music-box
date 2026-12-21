@@ -1866,15 +1866,127 @@ window.__ModuleLoader__.load({
         if (locale !== app.get().locale) app.set({ locale });
       }
 
+      // ---- Agent playback bridge ----------------------------------------
+      // The agent's music_box tool (Host side) enqueues playback commands, but
+      // audio only exists here in the browser. This bridge polls for pending
+      // commands, executes them against the player, acks them, and reports the
+      // playback state back so the tool can answer "what is playing".
+      let playbackBridgeTimer = null;
+      let lastReportedState = null;
+
+      function shuffledTrackIds(tracks) {
+        const ids = tracks.map((track) => track.id);
+        for (let i = ids.length - 1; i > 0; i -= 1) {
+          const j = Math.floor(Math.random() * (i + 1));
+          [ids[i], ids[j]] = [ids[j], ids[i]];
+        }
+        return ids;
+      }
+
+      function executePlaybackCommand(cmd) {
+        if (!cmd || typeof cmd !== "object") return;
+        const data = app.get().data;
+        if (!data) return;
+        const p = player.get();
+        switch (cmd.kind) {
+          case "play": {
+            const target = typeof cmd.trackId === "string" && data.tracks.some((track) => track.id === cmd.trackId)
+              ? cmd.trackId
+              : null;
+            if (cmd.shuffle === true && data.tracks.length > 0) {
+              const ids = shuffledTrackIds(data.tracks);
+              playTrack(target ?? ids[0], ids);
+            } else if (target) {
+              playTrack(target, data.tracks.map((track) => track.id));
+            } else if (p.trackId && !p.isPlaying) {
+              togglePlay(); // resume the paused track
+            } else if (!p.trackId && data.tracks.length > 0) {
+              playTrack(data.tracks[0].id, data.tracks.map((track) => track.id));
+            }
+            break;
+          }
+          case "pause":
+            if (p.isPlaying) togglePlay();
+            break;
+          case "stop":
+            stop();
+            break;
+          case "next":
+            next();
+            break;
+          case "previous":
+            previous();
+            break;
+          default:
+            break;
+        }
+      }
+
+      function reportPlaybackState() {
+        const data = app.get().data;
+        if (!data) return;
+        const p = player.get();
+        const track = p.trackId ? data.tracks.find((item) => item.id === p.trackId) : null;
+        const snapshot = {
+          trackId: p.trackId || null,
+          trackTitle: track ? track.title : "",
+          isPlaying: p.isPlaying === true,
+          currentTime: Number.isFinite(p.currentTime) ? p.currentTime : 0,
+        };
+        // Only push when something meaningful changed, to keep traffic low.
+        if (lastReportedState
+          && lastReportedState.trackId === snapshot.trackId
+          && lastReportedState.isPlaying === snapshot.isPlaying) return;
+        lastReportedState = snapshot;
+        request("/playback/state", { method: "POST", body: snapshot }).catch(() => {});
+      }
+
+      async function pollPlaybackCommands() {
+        if (disposed) return;
+        let data;
+        try {
+          data = await request("/playback/commands");
+        } catch {
+          return; // host unreachable this tick; the next interval retries
+        }
+        if (disposed || !data || !Array.isArray(data.commands)) return;
+        for (const cmd of data.commands) {
+          if (disposed) return;
+          try {
+            executePlaybackCommand(cmd);
+          } catch { /* still ack below so the command is not retried forever */ }
+          try {
+            await request("/playback/ack", { method: "POST", body: { commandId: cmd.id } });
+          } catch { /* the command expires via TTL if the ack is lost */ }
+        }
+        reportPlaybackState();
+      }
+
+      function startPlaybackBridge() {
+        if (playbackBridgeTimer || disposed) return;
+        playbackBridgeTimer = window.setInterval(() => {
+          void pollPlaybackCommands();
+        }, 4000);
+      }
+
+      function stopPlaybackBridge() {
+        if (playbackBridgeTimer) {
+          window.clearInterval(playbackBridgeTimer);
+          playbackBridgeTimer = null;
+        }
+      }
+
       function start() {
         if (started || disposed) return;
         started = true;
         void loadState();
+        startPlaybackBridge();
       }
 
       function dispose() {
         if (disposed) return;
         disposed = true;
+        stopPlaybackBridge();
         probeGeneration += 1;
         pendingPlay = null;
         for (const timer of timers) window.clearTimeout(timer);
