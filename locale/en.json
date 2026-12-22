@@ -1,7 +1,7 @@
 {
   "meta": {
     "title": "Music box",
-    "description": "Listen to music while you work. Manage a local music library and playlists from the DSH left sidebar. Supports MP3, FLAC, WAV, OGG, Opus, and M4A: import tracks, edit metadata, manage playlists, and control playback. Since 1.2.0 the agent can drive the music box directly — list, search, import, manage playlists, and control playback right from the conversation, without leaving your work. Files stay in the plugin's local data directory and are never uploaded to the internet.",
+    "description": "Listen to music while you work. Manage a local music library and playlists from the DSH left sidebar. Supports MP3, FLAC, WAV, OGG, Opus, and M4A: import tracks, edit metadata, manage playlists, and control playback; embedded cover art is parsed and shown in the player and system media controls, and media keys / lock-screen controls drive playback. Since 1.2.0 the agent can drive the music box directly — list, search, import, manage playlists, and control playback right from the conversation, without leaving your work. Files stay in the plugin's local data directory and are never uploaded to the internet.",
     "detail": "docs/DETAIL.md"
   }
 }

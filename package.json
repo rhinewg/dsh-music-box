@@ -1,7 +1,7 @@
 {
   "name": "dsh-music-box",
-  "version": "1.3.1",
-  "description": "Local music library (MP3 / FLAC / WAV / OGG / Opus / M4A), playlist manager and player for DeepSeek Harness, with a left-sidebar entry.",
+  "version": "1.4.0",
+  "description": "Local music library with a sidebar player, playlists, embedded cover art, and system media-key (Media Session) support for DeepSeek Harness — plus a music_box agent tool to manage tracks and control playback. Listen to music while you work.",
   "author": "rhinewg",
   "homepage": "https://github.com/rhinewg/dsh-music-box#readme",
   "bugs": {
