@@ -1734,6 +1734,87 @@ window.__ModuleLoader__.load({
         player.set({ currentTime: value });
       }
 
+      // ---- Media Session (system media keys) -------------------------------
+      // Mirrors player state into navigator.mediaSession so OS media keys,
+      // lock-screen controls and headset buttons drive playback. Handlers map
+      // onto the same runtime actions the UI uses; every call is guarded
+      // because support varies across browsers (some throw on unknown actions
+      // or on setPositionState edge cases). The 'play' action deliberately
+      // goes through togglePlay (resume in place), never playTrack (restart).
+      const MEDIA_ACTIONS = ["play", "pause", "stop", "nexttrack", "previoustrack", "seekto", "seekbackward", "seekforward"];
+      let mediaSessionActive = false;
+      let mediaUnsubscribe = null;
+      let lastMediaKey = "";
+
+      function syncMediaSession() {
+        if (typeof navigator === "undefined" || !("mediaSession" in navigator)) return;
+        try {
+          const p = player.get();
+          const data = app.get().data;
+          const track = p.trackId && data ? data.tracks.find((item) => item.id === p.trackId) : null;
+          const key = `${p.trackId ?? ""}|${p.isPlaying ? 1 : 0}|${track ? `${track.title}|${track.artist}` : ""}`;
+          if (key !== lastMediaKey) {
+            lastMediaKey = key;
+            if (track) {
+              navigator.mediaSession.metadata = typeof MediaMetadata === "function"
+                ? new MediaMetadata({
+                    title: track.title || track.originalName || "",
+                    artist: track.artist || "",
+                    album: track.album || "",
+                  })
+                : null;
+            } else {
+              navigator.mediaSession.metadata = null;
+            }
+            navigator.mediaSession.playbackState = track ? (p.isPlaying ? "playing" : "paused") : "none";
+          }
+          if (track && p.duration > 0 && typeof navigator.mediaSession.setPositionState === "function") {
+            navigator.mediaSession.setPositionState({
+              duration: p.duration,
+              position: Math.min(Math.max(0, p.currentTime || 0), p.duration),
+              playbackRate: 1,
+            });
+          }
+        } catch {
+          // Media Session is best-effort; never break playback over it.
+        }
+      }
+
+      function setupMediaSession() {
+        if (mediaSessionActive || typeof navigator === "undefined" || !("mediaSession" in navigator)) return;
+        mediaSessionActive = true;
+        const setHandler = (action, handler) => {
+          try { navigator.mediaSession.setActionHandler(action, handler); } catch { /* action unsupported */ }
+        };
+        setHandler("play", () => { if (!player.get().isPlaying) togglePlay(); });
+        setHandler("pause", () => { if (player.get().isPlaying) togglePlay(); });
+        setHandler("stop", () => stop());
+        setHandler("nexttrack", () => next());
+        setHandler("previoustrack", () => previous());
+        setHandler("seekto", (details) => {
+          if (details && typeof details.seekTime === "number" && Number.isFinite(details.seekTime)) seek(details.seekTime);
+        });
+        setHandler("seekbackward", () => seek(Math.max(0, (player.get().currentTime || 0) - 10)));
+        setHandler("seekforward", () => {
+          const p = player.get();
+          if (p.duration > 0) seek(Math.min(p.duration, (p.currentTime || 0) + 10));
+        });
+        mediaUnsubscribe = player.subscribe(syncMediaSession);
+        syncMediaSession();
+      }
+
+      function teardownMediaSession() {
+        if (!mediaSessionActive) return;
+        mediaSessionActive = false;
+        if (mediaUnsubscribe) { mediaUnsubscribe(); mediaUnsubscribe = null; }
+        if (typeof navigator === "undefined" || !("mediaSession" in navigator)) return;
+        try {
+          for (const action of MEDIA_ACTIONS) navigator.mediaSession.setActionHandler(action, null);
+          navigator.mediaSession.metadata = null;
+          navigator.mediaSession.playbackState = "none";
+        } catch { /* best-effort */ }
+      }
+
       function setVolume(value) {
         const volume = clampNumber(value, 0, 1, 0.8);
         const element = audio;
@@ -2131,12 +2212,14 @@ window.__ModuleLoader__.load({
         started = true;
         void loadState();
         startPlaybackBridge();
+        setupMediaSession();
       }
 
       function dispose() {
         if (disposed) return;
         disposed = true;
         stopPlaybackBridge();
+        teardownMediaSession();
         probeGeneration += 1;
         pendingPlay = null;
         for (const timer of timers) window.clearTimeout(timer);
