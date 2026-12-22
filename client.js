@@ -694,6 +694,7 @@ window.__ModuleLoader__.load({
       }
       .dmp-now { display: flex; align-items: center; gap: 11px; min-width: 0; }
       .dmp-now-cover {
+        position: relative;
         width: 46px; height: 46px; flex: none; border-radius: 11px;
         display: inline-flex; align-items: center; justify-content: center;
         color: var(--dsw-alias-label-secondary);
@@ -701,6 +702,10 @@ window.__ModuleLoader__.load({
         border: 1px solid var(--dsw-alias-border-l1);
       }
       .dmp-now-cover.has-track { color: var(--dsw-alias-bg-base); border-color: transparent; background: linear-gradient(140deg, var(--dsw-alias-brand-primary), color-mix(in srgb, var(--dsw-alias-brand-primary) 55%, var(--dsw-alias-state-success-primary))); }
+      .dmp-now-cover-img {
+        position: absolute; inset: 0; width: 100%; height: 100%;
+        object-fit: cover; border-radius: inherit;
+      }
       .dmp-now-text { min-width: 0; display: flex; flex-direction: column; gap: 1px; }
       .dmp-now-kicker { color: var(--dsw-alias-label-secondary); font-size: 10.5px; letter-spacing: .04em; text-transform: uppercase; }
       .dmp-now-title { font-weight: 620; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -1076,6 +1081,10 @@ window.__ModuleLoader__.load({
 
     function trackUrl(trackId) {
       return `${API}/tracks/${encodeURIComponent(trackId)}/audio`;
+    }
+
+    function coverUrl(trackId) {
+      return `${API}/tracks/${encodeURIComponent(trackId)}/cover`;
     }
 
     function createRuntime(localeSvc, boundTranslate) {
@@ -1761,6 +1770,7 @@ window.__ModuleLoader__.load({
                     title: track.title || track.originalName || "",
                     artist: track.artist || "",
                     album: track.album || "",
+                    ...(track.coverMime ? { artwork: [{ src: coverUrl(track.id), type: track.coverMime }] } : {}),
                   })
                 : null;
             } else {
@@ -2905,7 +2915,17 @@ window.__ModuleLoader__.load({
 
       return h("footer", { className: "dmp-player", "aria-label": t("playerRegion") },
         h("div", { className: "dmp-now" },
-          h("div", { className: cx("dmp-now-cover", track && "has-track") }, icon(track ? "brand" : "library", track ? 23 : 21)),
+          h("div", { className: cx("dmp-now-cover", track && "has-track") },
+            icon(track ? "brand" : "library", track ? 23 : 21),
+            track && track.coverMime
+              ? h("img", {
+                  className: "dmp-now-cover-img",
+                  src: coverUrl(track.id),
+                  alt: "",
+                  loading: "lazy",
+                  onError: (event) => { event.currentTarget.style.visibility = "hidden"; },
+                })
+              : null),
           h("div", { className: "dmp-now-text" },
             h("div", { className: "dmp-now-kicker" }, kicker),
             h("div", { className: "dmp-now-title", title: track ? track.title : undefined }, track ? track.title : t("notPlaying")),

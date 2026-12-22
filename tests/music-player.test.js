@@ -1,22 +1,25 @@
 import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
-import { mkdir, mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, readdir, rm, stat, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import { createMusicHandler } from '../lib/http.js';
-import { detectAudioFormatBytes, readAudioTags } from '../lib/audio-formats.js';
+import { detectAudioFormatBytes, readAudioCover, readAudioTags } from '../lib/audio-formats.js';
 import { looksLikeMp3Bytes, parseId3v1, readMp3Tags } from '../lib/mp3.js';
 import { MusicStore } from '../lib/music-store.js';
 
 const fixture = (name) => readFile(new URL(`./fixtures/${name}`, import.meta.url));
 
 /** Minimal synthetic audio containers for format sniffing / tag-parsing tests. */
-function vorbisCommentBody({ title, artist, album }) {
+function vorbisCommentBody({ title, artist, album, picture }) {
   const comments = [];
   if (title) comments.push(`TITLE=${title}`);
   if (artist) comments.push(`ARTIST=${artist}`);
   if (album) comments.push(`ALBUM=${album}`);
+  // Per spec, METADATA_BLOCK_PICTURE holds the base64-encoded FLAC PICTURE
+  // structure (type/mime/description/dimensions + image data), not the raw image.
+  if (picture) comments.push(`METADATA_BLOCK_PICTURE=${flacPicturePayload('image/jpeg', picture).toString('base64')}`);
   const parts = [];
   const vendor = Buffer.from('dsh-music-box-test', 'utf8');
   const vendorLen = Buffer.alloc(4);
@@ -34,7 +37,19 @@ function vorbisCommentBody({ title, artist, album }) {
   return Buffer.concat(parts);
 }
 
-function buildFlac(tags) {
+/** FLAC PICTURE block payload (type 3 = front cover). */
+function flacPicturePayload(mime, data) {
+  const mimeBuf = Buffer.from(mime, 'latin1');
+  const type = Buffer.alloc(4);
+  type.writeUIntLE(3, 0, 4);
+  const mimeLen = Buffer.alloc(4);
+  mimeLen.writeUIntLE(mimeBuf.length, 0, 4);
+  const descLen = Buffer.alloc(4); // empty description
+  const dims = Buffer.alloc(16); // width/height/depth/colors — unused here
+  return Buffer.concat([type, mimeLen, mimeBuf, descLen, dims, data]);
+}
+
+function buildFlac(tags, picture) {
   const block = (type, payload, isLast) => {
     const header = Buffer.alloc(4);
     header[0] = (isLast ? 0x80 : 0) | type;
@@ -44,6 +59,7 @@ function buildFlac(tags) {
   return Buffer.concat([
     Buffer.from('fLaC', 'latin1'),
     block(0, Buffer.alloc(34), false),
+    ...(picture ? [block(6, flacPicturePayload('image/jpeg', picture), false)] : []),
     block(4, vorbisCommentBody(tags), true),
   ]);
 }
@@ -101,18 +117,18 @@ function buildOggPage(payload, seq) {
   return Buffer.concat([header, Buffer.from(segments), payload]);
 }
 
-function buildOgg({ opus, ...tags }) {
+function buildOgg({ opus, ...tags }, picture) {
   const identification = opus
     ? Buffer.concat([Buffer.from('OpusHead', 'latin1'), Buffer.from([1, 2, 0, 0, 0, 0xb8, 0xbb, 0, 0, 0])])
     : Buffer.concat([Buffer.from([0x01]), Buffer.from('vorbis', 'latin1'), Buffer.alloc(22)]);
   const marker = opus ? Buffer.from('OpusTags', 'latin1') : Buffer.concat([Buffer.from([0x03]), Buffer.from('vorbis', 'latin1')]);
   return Buffer.concat([
     buildOggPage(identification, 0),
-    buildOggPage(Buffer.concat([marker, vorbisCommentBody(tags)]), 1),
+    buildOggPage(Buffer.concat([marker, vorbisCommentBody({ ...tags, picture })]), 1),
   ]);
 }
 
-function buildM4a(tags) {
+function buildM4a(tags, coverBytes) {
   const box = (type, ...payloads) => {
     const body = Buffer.concat(payloads);
     const header = Buffer.alloc(8);
@@ -121,10 +137,12 @@ function buildM4a(tags) {
     return Buffer.concat([header, body]);
   };
   const dataAtom = (text) => box('data', Buffer.alloc(8), Buffer.from(text, 'utf8'));
+  const coverAtoms = coverBytes ? [box('©cov', box('data', Buffer.alloc(8), coverBytes))] : [];
   const ilst = box('ilst',
     box('\u00a9nam', dataAtom(tags.title)),
     box('\u00a9ART', dataAtom(tags.artist)),
     box('\u00a9alb', dataAtom(tags.album)),
+    ...coverAtoms,
   );
   const ftyp = box('ftyp', Buffer.from('M4A ', 'latin1'), Buffer.alloc(4), Buffer.from('M4A mp42', 'latin1'));
   const moov = box('moov', box('udta', box('meta', Buffer.alloc(4), ilst)));
@@ -577,5 +595,123 @@ test('host admission fails closed when no gate is available', async () => {
     assert.equal(denied.json.error.code, 'admission_unavailable');
   } finally {
     await ctx.close();
+  }
+});
+
+/** Fake-but-magic-valid cover bytes: a JPEG SOI marker plus filler. */
+const FAKE_COVER = Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0]), Buffer.alloc(64, 0x41)]);
+
+/** ID3v2.3 tag carrying a single APIC frame (no MPEG audio needed for cover parsing). */
+function buildMp3WithPicture(mime, data) {
+  const apicBody = Buffer.concat([
+    Buffer.from([0x03]), // text encoding: UTF-8
+    Buffer.from(mime, 'latin1'),
+    Buffer.from([0x00]), // MIME NUL terminator
+    Buffer.from([0x03]), // picture type: front cover
+    Buffer.from([0x00]), // empty UTF-8 description terminator
+    data,
+  ]);
+  const frame = Buffer.alloc(10);
+  frame.write('APIC', 0, 'latin1');
+  frame.writeUInt32BE(apicBody.length, 4);
+  const tagBody = Buffer.concat([frame, apicBody, Buffer.alloc(4)]);
+  const header = Buffer.alloc(10);
+  header.write('ID3', 0, 'latin1');
+  header[3] = 3;
+  const size = tagBody.length;
+  header[6] = (size >> 21) & 0x7f;
+  header[7] = (size >> 14) & 0x7f;
+  header[8] = (size >> 7) & 0x7f;
+  header[9] = size & 0x7f;
+  return Buffer.concat([header, tagBody]);
+}
+
+test('readAudioCover extracts embedded covers across formats', async () => {
+  const dir = await mkdtemp(path.join(os.tmpdir(), 'dsh-music-box-cover-'));
+  try {
+    const cases = [
+      ['cover.flac', buildFlac(TEST_TAGS, FAKE_COVER), 'flac', true],
+      ['cover.ogg', buildOgg({ ...TEST_TAGS }, FAKE_COVER), 'ogg', true],
+      ['cover.opus', buildOgg({ opus: true, ...TEST_TAGS }, FAKE_COVER), 'opus', true],
+      ['cover.m4a', buildM4a(TEST_TAGS, FAKE_COVER), 'm4a', true],
+      ['cover.mp3', buildMp3WithPicture('image/jpeg', FAKE_COVER), 'mp3', true],
+      ['plain.flac', buildFlac(TEST_TAGS), 'flac', false],
+      ['plain.wav', buildWav(TEST_TAGS), 'wav', false],
+    ];
+    for (const [name, bytes, format, hasCover] of cases) {
+      const filePath = path.join(dir, name);
+      await writeFile(filePath, bytes);
+      const cover = await readAudioCover(filePath, format);
+      if (hasCover) {
+        assert.ok(cover, `${name}: readAudioCover returned null`);
+        assert.equal(cover.mime, 'image/jpeg', name);
+        assert.deepEqual(cover.data, FAKE_COVER, name);
+      } else {
+        assert.equal(cover, null, name);
+      }
+    }
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+test('cover endpoint serves imported covers and cleans up on delete', async () => {
+  const ctx = await start();
+  try {
+    const uploaded = await upload(ctx, 'cover.flac', buildFlac(TEST_TAGS, FAKE_COVER));
+    assert.equal(uploaded.response.status, 201);
+    assert.equal(uploaded.json.track.coverMime, 'image/jpeg');
+    const trackId = uploaded.json.track.id;
+
+    const cover = await api(ctx, `/tracks/${trackId}/cover`);
+    assert.equal(cover.response.status, 200);
+    assert.equal(cover.response.headers.get('content-type'), 'image/jpeg');
+    assert.deepEqual(Buffer.from(await cover.response.arrayBuffer()), FAKE_COVER);
+
+    const head = await api(ctx, `/tracks/${trackId}/cover`, { method: 'HEAD' });
+    assert.equal(head.response.status, 200);
+    assert.equal(head.response.headers.get('content-length'), String(FAKE_COVER.length));
+
+    const deleted = await api(ctx, `/tracks/${trackId}`, { method: 'DELETE' });
+    assert.equal(deleted.response.status, 200);
+    const gone = await api(ctx, `/tracks/${trackId}/cover`);
+    assert.equal(gone.response.status, 404);
+  } finally {
+    await ctx.close();
+  }
+});
+
+test('cover endpoint lazily extracts for legacy records without coverMime', async () => {
+  const dataDir = await mkdtemp(path.join(os.tmpdir(), 'dsh-music-box-legacy-'));
+  const ctx = await start({ dataDir, keepData: true });
+  let trackId = null;
+  try {
+    const uploaded = await upload(ctx, 'legacy.flac', buildFlac(TEST_TAGS, FAKE_COVER));
+    assert.equal(uploaded.response.status, 201);
+    trackId = uploaded.json.track.id;
+
+    // Simulate a pre-cover record: strip coverMime from state and remove the file.
+    const statePath = path.join(dataDir, 'state.json');
+    const raw = JSON.parse(await readFile(statePath, 'utf8'));
+    raw.tracks[0].coverMime = '';
+    await writeFile(statePath, JSON.stringify(raw, null, 2) + '\n', 'utf8');
+    const coversDir = path.join(dataDir, 'covers');
+    for (const name of await readdir(coversDir)) await rm(path.join(coversDir, name), { force: true });
+    await ctx.close(); // keepData: true — the directory survives for the reload
+
+    // Reload the library from disk; the first cover request must extract lazily.
+    const ctx2 = await start({ dataDir, keepData: true });
+    try {
+      const cover = await api(ctx2, `/tracks/${trackId}/cover`);
+      assert.equal(cover.response.status, 200);
+      assert.equal(cover.response.headers.get('content-type'), 'image/jpeg');
+      assert.deepEqual(Buffer.from(await cover.response.arrayBuffer()), FAKE_COVER);
+      const state = await api(ctx2, '/state');
+      assert.equal(state.json.state.tracks[0].coverMime, 'image/jpeg');
+    } finally {
+      await ctx2.close();
+    }
+  } finally {
+    await rm(dataDir, { recursive: true, force: true });
   }
 });
