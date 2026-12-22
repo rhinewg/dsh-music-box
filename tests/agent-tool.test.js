@@ -212,3 +212,62 @@ test('HTTP playback mutations require the CSRF token', async () => {
     await ctx.close();
   }
 });
+
+test('PlaybackCommands: bridge traffic drives clientOnline liveness', async () => {
+  const pc = new PlaybackCommands({ onlineMs: 60 });
+  assert.equal(pc.clientOnline(), false);
+  assert.deepEqual(pc.getLiveness(), { clientOnline: false, lastSeenAt: null });
+  pc.recordPoll();
+  assert.equal(pc.clientOnline(), true);
+  assert.ok(pc.getLiveness().lastSeenAt > 0);
+  await new Promise((resolve) => setTimeout(resolve, 90));
+  assert.equal(pc.clientOnline(), false, 'a stale heartbeat marks the client offline');
+});
+
+test('HTTP playback bridge: polling and acking act as liveness heartbeats', async () => {
+  const ctx = await start();
+  try {
+    const before = await api(ctx, '/playback/state');
+    assert.equal(before.json.client.clientOnline, false);
+    await api(ctx, '/playback/commands');
+    const after = await api(ctx, '/playback/state');
+    assert.equal(after.json.client.clientOnline, true);
+    assert.ok(after.json.client.lastSeenAt > 0);
+    await api(ctx, '/playback/ack', { method: 'POST', body: { commandId: 'x' } });
+    const afterAck = await api(ctx, '/playback/state');
+    assert.equal(afterAck.json.client.clientOnline, true);
+  } finally {
+    await ctx.close();
+  }
+});
+
+test('music_box tool: playback actions report client liveness and offline notes', async () => {
+  const ctx = await start();
+  try {
+    const tool = createMusicBoxTool({ store: ctx.store, playback: ctx.playback });
+    const imp = await importFixture(tool, ctx, 'tone-a.mp3');
+    const trackId = imp.imported[0].id;
+
+    const offlinePlay = await tool.execute({ action: 'play', trackId });
+    assert.equal(offlinePlay.ok, true);
+    assert.equal(offlinePlay.clientOnline, false);
+    assert.match(offlinePlay.note, /不在线/);
+
+    const offlinePlayback = await tool.execute({ action: 'playback' });
+    assert.equal(offlinePlayback.clientOnline, false);
+    assert.match(offlinePlayback.note, /不在线/);
+
+    ctx.playback.recordPoll(); // the client polls for commands
+    const onlinePlay = await tool.execute({ action: 'play', trackId });
+    assert.equal(onlinePlay.clientOnline, true);
+    assert.equal(onlinePlay.note, undefined);
+
+    const onlinePlayback = await tool.execute({ action: 'playback' });
+    assert.equal(onlinePlayback.clientOnline, true);
+
+    const st = await tool.execute({ action: 'state' });
+    assert.equal(st.client.clientOnline, true);
+  } finally {
+    await ctx.close();
+  }
+});

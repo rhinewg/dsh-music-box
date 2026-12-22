@@ -137,6 +137,11 @@ window.__ModuleLoader__.load({
       toastFileTooLarge: "「{name}」超过 {size} 的单个文件上限",
       toastPlaybackError: "这首歌无法播放，文件可能已损坏或丢失。",
       toastEmptyPlay: "音乐库还是空的，先导入一首音乐吧。",
+      toastAgentPlay: "智能体为你播放《{name}》",
+      toastAgentPause: "智能体已暂停播放",
+      toastAgentStop: "智能体已停止播放",
+      toastAgentNext: "智能体已切到下一首",
+      toastAgentPrevious: "智能体已切到上一首",
       toastGenericError: "操作没有完成，请重试。",
       serverErrorInvalidInput: "请检查填写的内容后重试。",
       serverErrorNotFound: "这项内容已不存在，请刷新后重试。",
@@ -285,6 +290,11 @@ window.__ModuleLoader__.load({
       toastFileTooLarge: "“{name}” is larger than the {size} per-file limit",
       toastPlaybackError: "This track could not be played. The file may be damaged or missing.",
       toastEmptyPlay: "Your library is empty. Import a track first.",
+      toastAgentPlay: "Agent is playing \"{name}\" for you",
+      toastAgentPause: "Agent paused playback",
+      toastAgentStop: "Agent stopped playback",
+      toastAgentNext: "Agent moved to the next track",
+      toastAgentPrevious: "Agent went back to the previous track",
       toastGenericError: "That didn’t work. Please try again.",
       serverErrorInvalidInput: "Check the entered text and try again.",
       serverErrorNotFound: "That item no longer exists. Refresh and try again.",
@@ -937,6 +947,15 @@ window.__ModuleLoader__.load({
       return Math.min(max, Math.max(min, n));
     }
 
+    // The remembered "last played" track + queue; restored paused after reload.
+    function normalizeResume(raw) {
+      if (!raw || typeof raw !== "object") return null;
+      const trackId = typeof raw.trackId === "string" && raw.trackId ? raw.trackId : null;
+      if (!trackId) return null;
+      const queue = Array.isArray(raw.queue) ? raw.queue.filter((id) => typeof id === "string" && id) : [];
+      return { trackId, queue };
+    }
+
     function readPrefs() {
       let stored = {};
       try {
@@ -952,6 +971,7 @@ window.__ModuleLoader__.load({
         repeat: REPEAT_MODES.includes(stored.repeat) ? stored.repeat : "off",
         view: stored.view === "playlist" ? "playlist" : "library",
         playlistId: typeof stored.playlistId === "string" ? stored.playlistId : null,
+        resume: normalizeResume(stored.resume),
       };
     }
 
@@ -1131,8 +1151,7 @@ window.__ModuleLoader__.load({
         return t(count === 1 ? "countOne" : "countMany", { count });
       }
 
-      function persistPrefs(patch) {
-        if (patch) Object.assign(prefs, patch);
+      function writePrefsBlob() {
         try {
           window.localStorage.setItem(PREF_KEY, JSON.stringify({
             volume: prefs.volume,
@@ -1141,10 +1160,53 @@ window.__ModuleLoader__.load({
             repeat: prefs.repeat,
             view: prefs.view,
             playlistId: prefs.playlistId,
+            resume: prefs.resume ?? null,
           }));
         } catch {
           // Preferences are a convenience; a blocked localStorage must not break playback.
         }
+      }
+
+      function persistPrefs(patch) {
+        if (patch) Object.assign(prefs, patch);
+        writePrefsBlob();
+      }
+
+      // Remember the last loaded track + queue so a reload can offer one-click
+      // resume (restored paused; pressing play continues from there).
+      function persistResume() {
+        if (disposed) return;
+        const p = player.get();
+        if (!p.trackId) return;
+        prefs.resume = { trackId: p.trackId, queue: Array.isArray(p.queue) ? p.queue : [] };
+        writePrefsBlob();
+      }
+
+      // Restore the remembered track (paused, stale ids filtered) after the first
+      // library load. Audio is not preloaded: pressing play goes through the
+      // normal loadAndPlay path.
+      let resumeRestored = false;
+      function restoreResume() {
+        if (resumeRestored || disposed) return;
+        resumeRestored = true;
+        const resume = prefs.resume;
+        const data = app.get().data;
+        if (!resume || !data || data.tracks.length === 0) return;
+        const available = new Set(data.tracks.map((track) => track.id));
+        if (!available.has(resume.trackId)) return;
+        const queue = (Array.isArray(resume.queue) ? resume.queue : []).filter((id) => available.has(id));
+        if (!queue.includes(resume.trackId)) queue.unshift(resume.trackId);
+        const track = data.tracks.find((item) => item.id === resume.trackId);
+        resetShuffleTracking(resume.trackId);
+        player.set({
+          trackId: resume.trackId,
+          queue,
+          queueIndex: queue.indexOf(resume.trackId),
+          currentTime: 0,
+          duration: track && track.durationSec > 0 ? track.durationSec : 0,
+          isPlaying: false,
+          loading: false,
+        });
       }
 
       function toast(text, type = "info") {
@@ -1257,6 +1319,7 @@ window.__ModuleLoader__.load({
           if (!loadedOnce) {
             loadedOnce = true;
             probeMissingDurations();
+            restoreResume();
           }
         } catch (error) {
           if (disposed) return;
@@ -1439,6 +1502,7 @@ window.__ModuleLoader__.load({
           try { element.currentTime = 0; } catch { /* noop */ }
         }
         playFromAudio();
+        persistResume();
       }
 
       function playTrack(trackId, queueIds) {
@@ -1872,7 +1936,9 @@ window.__ModuleLoader__.load({
       // commands, executes them against the player, acks them, and reports the
       // playback state back so the tool can answer "what is playing".
       let playbackBridgeTimer = null;
+      let bridgeActive = false;
       let lastReportedState = null;
+      let lastCommandAt = 0;
 
       function shuffledTrackIds(tracks) {
         const ids = tracks.map((track) => track.id);
@@ -1888,6 +1954,9 @@ window.__ModuleLoader__.load({
         const data = app.get().data;
         if (!data) return;
         const p = player.get();
+        const wasPlaying = p.isPlaying === true;
+        const hadTrack = !!p.trackId;
+        const hadQueue = Array.isArray(p.queue) && p.queue.length > 0;
         switch (cmd.kind) {
           case "play": {
             const target = typeof cmd.trackId === "string" && data.tracks.some((track) => track.id === cmd.trackId)
@@ -1920,6 +1989,21 @@ window.__ModuleLoader__.load({
           default:
             break;
         }
+        // Surface that the agent's command took effect: every queued command
+        // comes from the music_box agent tool (UI actions never go through the
+        // queue), so a toast closes the "listen to music while working" loop.
+        if (cmd.kind === "play" && player.get().trackId) {
+          const track = data.tracks.find((item) => item.id === player.get().trackId);
+          if (track) toast(t("toastAgentPlay", { name: track.title }), "info");
+        } else if (cmd.kind === "pause" && wasPlaying) {
+          toast(t("toastAgentPause"), "info");
+        } else if (cmd.kind === "stop" && hadTrack) {
+          toast(t("toastAgentStop"), "info");
+        } else if (cmd.kind === "next" && (hadQueue || hadTrack)) {
+          toast(t("toastAgentNext"), "info");
+        } else if (cmd.kind === "previous" && (hadQueue || hadTrack)) {
+          toast(t("toastAgentPrevious"), "info");
+        }
       }
 
       function reportPlaybackState() {
@@ -1947,11 +2031,13 @@ window.__ModuleLoader__.load({
         try {
           data = await request("/playback/commands");
         } catch {
-          return; // host unreachable this tick; the next interval retries
+          return; // host unreachable this tick; the next poll retries
         }
         if (disposed || !data || !Array.isArray(data.commands)) return;
+        if (data.commands.length > 0) lastCommandAt = Date.now();
         for (const cmd of data.commands) {
           if (disposed) return;
+          if (!app.get().data) break; // library still loading; leave commands queued for the next poll
           try {
             executePlaybackCommand(cmd);
           } catch { /* still ack below so the command is not retried forever */ }
@@ -1962,16 +2048,48 @@ window.__ModuleLoader__.load({
         reportPlaybackState();
       }
 
+      // Adaptive polling cadence: instant while playing or right after any
+      // command (burst), responsive in a paused session, light when idle. The
+      // first poll on start runs immediately, so commands queued while the
+      // client was away fire as soon as it loads.
+      const POLL_FAST_MS = 1000;
+      const POLL_BURST_MS = 30000;
+      const POLL_SESSION_MS = 2500;
+      const POLL_IDLE_MS = 5000;
+
+      function pollDelayMs() {
+        const p = player.get();
+        if (p.isPlaying) return POLL_FAST_MS;
+        if (Date.now() - lastCommandAt < POLL_BURST_MS) return POLL_FAST_MS;
+        if (p.trackId) return POLL_SESSION_MS;
+        return POLL_IDLE_MS;
+      }
+
+      function schedulePlaybackPoll() {
+        if (disposed || !bridgeActive) return;
+        if (playbackBridgeTimer) window.clearTimeout(playbackBridgeTimer);
+        playbackBridgeTimer = window.setTimeout(() => {
+          playbackBridgeTimer = null;
+          void (async () => {
+            await pollPlaybackCommands();
+            schedulePlaybackPoll();
+          })();
+        }, pollDelayMs());
+      }
+
       function startPlaybackBridge() {
-        if (playbackBridgeTimer || disposed) return;
-        playbackBridgeTimer = window.setInterval(() => {
-          void pollPlaybackCommands();
-        }, 4000);
+        if (disposed || bridgeActive) return;
+        bridgeActive = true;
+        void (async () => {
+          await pollPlaybackCommands();
+          schedulePlaybackPoll();
+        })();
       }
 
       function stopPlaybackBridge() {
+        bridgeActive = false;
         if (playbackBridgeTimer) {
-          window.clearInterval(playbackBridgeTimer);
+          window.clearTimeout(playbackBridgeTimer);
           playbackBridgeTimer = null;
         }
       }
