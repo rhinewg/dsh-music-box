@@ -913,6 +913,11 @@ window.__ModuleLoader__.load({
       return useSyncExternalStore(store.subscribe, store.get, store.get);
     }
 
+    // Factory-scope store for global toasts (rendered by GlobalToasts in the
+    // shell.overlay slot). Lives outside createRuntime so the overlay entry
+    // can subscribe without depending on the current runtime instance.
+    const globalToastStore = createStore([]);
+
     function formatTime(seconds) {
       if (seconds === null || seconds === undefined || seconds === "" || typeof seconds === "boolean") return "--:--";
       const n = Number(seconds);
@@ -1209,8 +1214,35 @@ window.__ModuleLoader__.load({
         });
       }
 
+      // ---- Global toast routing -------------------------------------------
+      // Toasts normally render inside the panel (above the player bar). When
+      // the panel is closed — e.g. the user works in another panel while the
+      // agent drives playback — they route to globalToastStore instead, which
+      // the GlobalToasts component renders in the shell.overlay slot (DSH owns
+      // the layering; the overlay layer is click-through by design).
+      let panelOpen = false;
+
+      function setPanelOpen(open) {
+        panelOpen = !!open;
+      }
+
+      function globalToast(text, type = "info") {
+        if (disposed || !text) return;
+        const id = ++toastId;
+        globalToastStore.set((state) => [...state.slice(-3), { id, text, type }]);
+        const timer = window.setTimeout(() => {
+          timers.delete(timer);
+          globalToastStore.set((state) => state.filter((item) => item.id !== id));
+        }, type === "error" ? 5600 : 3800);
+        timers.add(timer);
+      }
+
       function toast(text, type = "info") {
         if (disposed || !text) return;
+        if (!panelOpen) {
+          globalToast(text, type);
+          return;
+        }
         const id = ++toastId;
         app.set((state) => ({ ...state, toasts: [...state.toasts.slice(-3), { id, text, type }] }));
         const timer = window.setTimeout(() => {
@@ -2109,6 +2141,7 @@ window.__ModuleLoader__.load({
         pendingPlay = null;
         for (const timer of timers) window.clearTimeout(timer);
         timers.clear();
+        globalToastStore.set((state) => []);
         if (audioCleanup) audioCleanup();
         audioCleanup = null;
         stopAudio();
@@ -2117,12 +2150,38 @@ window.__ModuleLoader__.load({
 
       return {
         app, player, t, countLabel, toast, dismissToast, friendlyError,
-        start, dispose, loadState, uploadFiles, updateTrack, deleteTrack,
+        start, dispose, setPanelOpen, loadState, uploadFiles, updateTrack, deleteTrack,
         createPlaylist, updatePlaylist, deletePlaylist, addTracksToPlaylist,
         setPlaylistTracks, removeTrackFromPlaylist,
         playTrack, togglePlay, stop, next, previous, seek, setVolume, toggleMute,
         cycleRepeat, toggleShuffle, syncLocale, ensureAudio, prefs, rememberUi,
       };
+    }
+
+    const GLOBAL_TOAST_STYLES = `
+      .dmpg-toasts { position: fixed; right: 18px; bottom: 24px; display: flex; flex-direction: column; align-items: flex-end; gap: 8px; max-width: min(420px, calc(100vw - 36px)); pointer-events: none; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif; }
+      .dmpg-toast { display: flex; align-items: flex-start; max-width: 100%; padding: 10px 12px; border: 1px solid var(--dsw-alias-border-l2); border-left-width: 3px; border-radius: 10px; background: var(--dsw-alias-bg-overlay); box-shadow: 0 8px 24px color-mix(in srgb, var(--dsw-alias-label-secondary) 16%, transparent); color: var(--dsw-alias-label-primary); font-size: 12.5px; line-height: 1.45; animation: dmpg-rise .18s ease; }
+      .dmpg-toast.is-success { border-left-color: var(--dsw-alias-state-success-primary); }
+      .dmpg-toast.is-error { border-left-color: var(--dsw-alias-state-error-primary); }
+      .dmpg-toast.is-warn { border-left-color: var(--dsw-alias-state-warn-primary); }
+      .dmpg-toast.is-info { border-left-color: var(--dsw-alias-brand-primary); }
+      .dmpg-toast-text { padding-top: 2px; overflow-wrap: anywhere; }
+      @keyframes dmpg-rise { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: translateY(0); } }
+      @media (prefers-reduced-motion: reduce) { .dmpg-toast { animation: none; } }
+    `;
+
+    // Occupant of the shell.overlay slot: renders global toasts (routed here
+    // while the music panel is closed) as a click-through stack in the corner.
+    // DSH owns the overlay layering, so the entry never blocks the app beneath.
+    function GlobalToasts() {
+      const toasts = useStore(globalToastStore);
+      if (toasts.length === 0) return null;
+      return h("div", { className: "dmpg-toasts", "aria-live": "polite" },
+        h("style", null, GLOBAL_TOAST_STYLES),
+        ...toasts.map((toast) => h("div", {
+          key: toast.id,
+          className: `dmpg-toast is-${toast.type}`,
+        }, h("span", { className: "dmpg-toast-text" }, toast.text))));
     }
 
     function EmptyState({ iconName, title, body, hint, children }) {
@@ -2850,6 +2909,13 @@ window.__ModuleLoader__.load({
         ? selectedPlaylist.trackIds.map((id) => trackMap.get(id)).filter(Boolean)
         : [];
 
+      // Tell the runtime whether the panel is mounted: toasts render in-panel
+      // while it is open, or route to the global body overlay when closed.
+      useEffect(() => {
+        rt.setPanelOpen(true);
+        return () => rt.setPanelOpen(false);
+      }, [rt]);
+
       useEffect(() => {
         setQuery("");
       }, [view, selectedId]);
@@ -3264,6 +3330,14 @@ window.__ModuleLoader__.load({
         key: PANEL_ID,
         locale: NS,
       }, MusicPage));
+
+      // Global toast fallback: rendered in DSH's frame-wide overlay layer
+      // (click-through by design) while the music panel is closed.
+      ctx.slots.inject("shell.overlay", () => ctx.slots.register({
+        name: "shell.overlay",
+        id: PANEL_ID + ".toast",
+        locale: NS,
+      }, GlobalToasts));
     }
 
     return {
