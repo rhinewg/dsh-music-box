@@ -42,6 +42,8 @@
     "locale",
     "docs/DETAIL.md",
     "docs/PLAN.md",
+    "docs/screenshot.png",
+    "docs/screenshot-playlist.png",
     "icon.svg",
     "cordis.patch.yml",
     "README.md",
