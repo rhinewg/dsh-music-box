@@ -803,3 +803,17 @@ test('lyrics: embedded tag is stored and served by the lyrics endpoint', async (
     await ctx.close();
   }
 });
+
+test('lyrics: PUT endpoint stores lyrics for a track', async () => {
+  const ctx = await start();
+  try {
+    const up = await upload(ctx, 'plain.flac', buildFlac(TEST_TAGS));
+    const trackId = up.json.track.id;
+    const put = await api(ctx, `/tracks/${trackId}/lyrics`, { method: 'PUT', body: { lyrics: '[00:01.00]hi' } });
+    assert.equal(put.json.ok, true);
+    const got = await api(ctx, `/tracks/${trackId}/lyrics`);
+    assert.equal(got.json.lyrics, '[00:01.00]hi');
+  } finally {
+    await ctx.close();
+  }
+});

@@ -2105,10 +2105,16 @@ window.__ModuleLoader__.load({
         if (files.length === 0) return;
         const maxBytes = app.get().limits?.maxUploadBytes ?? DEFAULT_MAX_UPLOAD;
         const valid = [];
+        const lyricsByName = new Map();
         let ignored = 0;
         const failures = [];
         for (const file of files) {
           const lowerName = (file.name || "").toLowerCase();
+          if (lowerName.endsWith(".lrc")) {
+            const base = (file.name || "").replace(/\.[^.]+$/, "").toLowerCase();
+            if (base) lyricsByName.set(base, file);
+            continue;
+          }
           const knownExtension = SUPPORTED_IMPORT_EXTENSIONS.some((extension) => lowerName.endsWith(extension));
           const audioMime = typeof file.type === "string" && file.type.startsWith("audio/");
           if (!knownExtension && !audioMime) {
@@ -2136,6 +2142,17 @@ window.__ModuleLoader__.load({
               else {
                 imported += 1;
                 queueDurationProbe(data.track.id);
+              }
+              // Pair a same-basename .lrc picked alongside the audio and store it.
+              const base = (file.name || "").replace(/\.[^.]+$/, "").toLowerCase();
+              const lrcFile = lyricsByName.get(base);
+              if (lrcFile) {
+                try {
+                  const lrcText = await lrcFile.text();
+                  if (lrcText.trim()) {
+                    await request(`/tracks/${encodeURIComponent(data.track.id)}/lyrics`, { method: "PUT", body: { lyrics: lrcText } });
+                  }
+                } catch { /* lyrics are optional; a failure must not fail the import */ }
               }
             }
           } catch (error) {
@@ -3746,7 +3763,7 @@ window.__ModuleLoader__.load({
       },
       h("style", null, STYLES),
       h("input", {
-        ref: fileInputRef, type: "file", accept: ".mp3,.flac,.wav,.ogg,.oga,.opus,.m4a,.m4b,.mp4,.alac,audio/mpeg,audio/flac,audio/wav,audio/ogg,audio/opus,audio/mp4", multiple: true,
+        ref: fileInputRef, type: "file", accept: ".mp3,.flac,.wav,.ogg,.oga,.opus,.m4a,.m4b,.mp4,.alac,.lrc,audio/mpeg,audio/flac,audio/wav,audio/ogg,audio/opus,audio/mp4", multiple: true,
         className: "dmp-hidden-input", tabIndex: -1, "aria-hidden": true, onChange: onFileInput,
       }),
       h("input", {
