@@ -712,6 +712,7 @@ window.__ModuleLoader__.load({
       .dmp-lyric-line:hover { opacity: .9; }
       .dmp-lyric-line.is-current { opacity: 1; font-size: 19px; font-weight: 600; }
       .dmp-lyric-plain { font-size: 14px; line-height: 1.8; white-space: pre-wrap; padding: 6px; }
+      .dmp-now-lyric { margin-top: 2px; font-size: 12px; opacity: .7; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
       .dmp-library-row {
         min-height: 58px;
         padding: 5px 10px;
@@ -3341,6 +3342,21 @@ window.__ModuleLoader__.load({
       const kicker = track
         ? (player.loading ? t("loadingTrack") : player.isPlaying ? t("nowPlaying") : t("player"))
         : t("player");
+      const [lyricsText, setLyricsText] = useState("");
+      useEffect(() => {
+        let live = true;
+        setLyricsText("");
+        const id = track ? track.id : null;
+        if (!id) return () => { live = false; };
+        request(`/tracks/${encodeURIComponent(id)}/lyrics`)
+          .then((json) => { if (live) setLyricsText(json && typeof json.lyrics === "string" ? json.lyrics : ""); })
+          .catch(() => { if (live) setLyricsText(""); });
+        return () => { live = false; };
+      }, [track && track.id]);
+      const lyricLine = useMemo(
+        () => (lyricsText ? lyricLineAt(lyricsText, player.currentTime || 0) : ""),
+        [lyricsText, player.currentTime],
+      );
 
       return h("footer", { className: "dmp-player", "aria-label": t("playerRegion") },
         h("div", { className: "dmp-now" },
@@ -3358,7 +3374,8 @@ window.__ModuleLoader__.load({
           h("div", { className: "dmp-now-text" },
             h("div", { className: "dmp-now-kicker" }, kicker),
             h("div", { className: "dmp-now-title", title: track ? track.title : undefined }, track ? track.title : t("notPlaying")),
-            h("div", { className: "dmp-now-artist" }, track ? (track.artist || t("unknownArtist")) : t("notPlayingHint")))),
+            h("div", { className: "dmp-now-artist" }, track ? (track.artist || t("unknownArtist")) : t("notPlayingHint")),
+            lyricLine ? h("div", { className: "dmp-now-lyric", title: lyricLine }, lyricLine) : null)),
         h("div", { className: "dmp-controls" },
           h("div", { className: "dmp-transport" },
             h("button", {
