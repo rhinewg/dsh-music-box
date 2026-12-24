@@ -34,11 +34,87 @@ window.__ModuleLoader__.load({
       internal_error: "serverErrorGeneric",
     };
 
+    /**
+     * Parse M3U / M3U8 text into entries (pure, no I/O). Tolerates the
+     * #EXTM3U header, #EXTINF metadata, # comments, blank lines and CRLF.
+     * Returns [{ duration, title, path }]; duration is seconds (> 0) or null
+     * when unknown, title is the #EXTINF title ("" when absent), path is the
+     * raw reference line (file path, relative path or URL).
+     */
+    function parseM3u(text) {
+      const entries = [];
+      const lines = String(text == null ? "" : text).split(/\r?\n/);
+      let pending = null;
+      for (const raw of lines) {
+        const line = raw.trim();
+        if (!line) continue;
+        if (line.startsWith("#EXTM3U")) continue;
+        if (line.toUpperCase().startsWith("#EXTINF")) {
+          const colon = line.indexOf(":");
+          const afterColon = colon === -1 ? "" : line.slice(colon + 1);
+          const comma = afterColon.indexOf(",");
+          const meta = comma === -1 ? afterColon : afterColon.slice(0, comma);
+          const title = comma === -1 ? "" : afterColon.slice(comma + 1).trim();
+          const match = meta.trim().match(/^(-?\d+(?:\.\d+)?)/);
+          const seconds = match ? Number(match[1]) : NaN;
+          pending = { duration: Number.isFinite(seconds) && seconds > 0 ? Math.round(seconds) : null, title };
+          continue;
+        }
+        if (line.startsWith("#")) continue;
+        entries.push({ duration: pending ? pending.duration : null, title: pending ? pending.title : "", path: line });
+        pending = null;
+      }
+      return entries;
+    }
+
+    /** Case-insensitive basename key for a path/URL reference (matching aid). */
+    function referenceKey(path) {
+      let ref = String(path == null ? "" : path).trim();
+      ref = ref.replace(/^[a-z][a-z0-9+.-]*:\/\/[^/]*\//i, "");
+      ref = ref.split(/[?#]/)[0];
+      const parts = ref.split(/[\\/]/);
+      return (parts[parts.length - 1] || "").trim().toLocaleLowerCase();
+    }
+
+    /**
+     * Match parsed M3U entries against library tracks by basename. Returns
+     * { matchedIds, matched, unmatched }: matchedIds keeps entry order and is
+     * deduplicated (first track wins per key); unmatched lists title-or-path
+     * for entries with no library match.
+     */
+    function matchEntries(entries, tracks) {
+      const byKey = new Map();
+      for (const track of tracks || []) {
+        const key = referenceKey(track.originalName || track.title || "");
+        if (key && !byKey.has(key)) byKey.set(key, track.id);
+      }
+      const matchedIds = [];
+      const seen = new Set();
+      const unmatched = [];
+      for (const entry of entries || []) {
+        const id = byKey.get(referenceKey(entry.path));
+        if (id && !seen.has(id)) {
+          seen.add(id);
+          matchedIds.push(id);
+        } else if (!id) {
+          unmatched.push(entry.title || entry.path);
+        }
+      }
+      return { matchedIds, matched: matchedIds.length, unmatched };
+    }
+
     const ZH = {
       brand: "音乐盒",
       brandSubtitle: "本地音频 · 播放列表",
       navTitle: "音乐盒",
       importAudio: "导入音频",
+      importM3u: "导入 M3U",
+      exportM3u: "导出 M3U",
+      toastM3uImported: "已从 M3U 匹配导入 {matched} / {total} 首（按文件名匹配已入库歌曲）",
+      toastM3uNoMatch: "M3U 中的歌曲都还不在音乐库里，未创建歌单",
+      toastM3uEmpty: "M3U 文件中没有可解析的曲目",
+      toastM3uExported: "已导出歌单：{name}",
+      m3uDefaultName: "导入的播放列表",
       importing: "正在导入 {current} / {total}：{name}",
       loading: "正在读取音乐库…",
       loadErrorTitle: "音乐库暂时无法打开",
@@ -192,6 +268,13 @@ window.__ModuleLoader__.load({
       brandSubtitle: "Local Audio · Playlists",
       navTitle: "Music box",
       importAudio: "Import audio",
+      importM3u: "Import M3U",
+      exportM3u: "Export M3U",
+      toastM3uImported: "Imported {matched} of {total} tracks from M3U (matched by filename against your library)",
+      toastM3uNoMatch: "None of the M3U tracks are in your library yet — no playlist created",
+      toastM3uEmpty: "No playable entries found in the M3U file",
+      toastM3uExported: "Exported playlist: {name}",
+      m3uDefaultName: "Imported playlist",
       importing: "Importing {current} of {total}: {name}",
       loading: "Loading your library…",
       loadErrorTitle: "Couldn’t open the music library",
@@ -1049,6 +1132,8 @@ window.__ModuleLoader__.load({
           return h("svg", props, c(11, 11, 6.2), p("m16 16 4.7 4.7"));
         case "upload":
           return h("svg", props, p("M12 16V4"), p("m7 9 5-5 5 5"), p("M5 20h14"));
+        case "download":
+          return h("svg", props, p("M12 4v12"), p("m7 11 5 5 5-5"), p("M5 20h14"));
         case "trash":
           return h("svg", props, p("M4 7h16"), p("M9 7V4.5h6V7"), p("m6.3 7 1 12.5h9.4l1-12.5"), p("M10 11v5.2"), p("M14 11v5.2"));
         case "edit":
@@ -2838,7 +2923,7 @@ window.__ModuleLoader__.load({
         }, icon("x", 16))));
     }
 
-    function PlaylistView({ playlist, tracks, query, onQuery, onPlay, onAddSongs, onEditPlaylist, onDeletePlaylist, onCreatePlaylist, onMove, onRemove, reordering }) {
+    function PlaylistView({ playlist, tracks, query, onQuery, onPlay, onAddSongs, onEditPlaylist, onDeletePlaylist, onCreatePlaylist, onImportM3u, onExportM3u, onMove, onRemove, reordering }) {
       const rt = runtime;
       const t = rt.t;
       const player = useStore(rt.player);
@@ -2876,6 +2961,8 @@ window.__ModuleLoader__.load({
                 onClick: () => onPlay(visibleIds[0], visibleIds),
               }, icon("play", 14), t("playAll")),
               h("button", { type: "button", className: "dmp-btn dmp-small", onClick: onAddSongs }, icon("plus", 14), t("addSongs")),
+              h("button", { type: "button", className: "dmp-btn dmp-small", onClick: onImportM3u }, icon("upload", 14), t("importM3u")),
+              h("button", { type: "button", className: "dmp-btn dmp-small", disabled: totalCount === 0, onClick: onExportM3u }, icon("download", 14), t("exportM3u")),
               h("button", { type: "button", className: "dmp-btn dmp-small dmp-ghost", onClick: onEditPlaylist }, icon("edit", 14), t("editPlaylist")),
               h("button", { type: "button", className: "dmp-btn dmp-small dmp-ghost dmp-soft-danger", onClick: onDeletePlaylist }, icon("trash", 14), t("deletePlaylist"))))),
         totalCount > 0
@@ -3029,6 +3116,7 @@ window.__ModuleLoader__.load({
       const [dragOver, setDragOver] = useState(false);
       const [reorderingId, setReorderingId] = useState(null);
       const fileInputRef = useRef(null);
+      const m3uInputRef = useRef(null);
       const dragDepth = useRef(0);
       const reorderBusyRef = useRef(null);
 
@@ -3083,6 +3171,62 @@ window.__ModuleLoader__.load({
       function openFilePicker() {
         if (rt.app.get().upload) return;
         if (fileInputRef.current) fileInputRef.current.click();
+      }
+
+      function openM3uPicker() {
+        if (m3uInputRef.current) m3uInputRef.current.click();
+      }
+
+      async function onM3uInput(event) {
+        const file = event.target.files && event.target.files[0];
+        event.target.value = "";
+        if (!file) return;
+        await importM3u(file);
+      }
+
+      async function importM3u(file) {
+        try {
+          const text = await file.text();
+          const entries = parseM3u(text);
+          if (entries.length === 0) {
+            rt.toast(t("toastM3uEmpty"), "warn");
+            return;
+          }
+          const { matchedIds } = matchEntries(entries, tracks);
+          if (matchedIds.length === 0) {
+            rt.toast(t("toastM3uNoMatch"), "warn");
+            return;
+          }
+          const name = (file.name || "").replace(/\.(m3u8?|txt)$/i, "").trim() || t("m3uDefaultName");
+          const playlist = await rt.createPlaylist({ name, description: "" });
+          await rt.addTracksToPlaylist(playlist.id, matchedIds);
+          rt.toast(t("toastM3uImported", { matched: matchedIds.length, total: entries.length }), "success");
+          goPlaylist(playlist.id);
+        } catch (error) {
+          rt.toast(rt.friendlyError(error), "error");
+        }
+      }
+
+      function exportM3u(playlist, list) {
+        try {
+          const lines = ["#EXTM3U"];
+          for (const track of list) {
+            const seconds = Number.isFinite(track.durationSec) && track.durationSec > 0 ? Math.round(track.durationSec) : -1;
+            const title = [track.artist, track.title].filter(Boolean).join(" - ") || track.originalName || "—";
+            lines.push(`#EXTINF:${seconds},${title}`);
+            lines.push(track.originalName || `${track.id}.mp3`);
+          }
+          const blob = new Blob([lines.join("\n")], { type: "audio/x-mpegurl" });
+          const url = URL.createObjectURL(blob);
+          const anchor = document.createElement("a");
+          anchor.href = url;
+          anchor.download = `${String(playlist.name || "playlist").replace(/[\\/:*?"<>|]/g, "_")}.m3u`;
+          anchor.click();
+          URL.revokeObjectURL(url);
+          rt.toast(t("toastM3uExported", { name: playlist.name }), "success");
+        } catch (error) {
+          rt.toast(rt.friendlyError(error), "error");
+        }
       }
 
       function toggleOrPlay(trackId, queueIds) {
@@ -3295,6 +3439,10 @@ window.__ModuleLoader__.load({
         ref: fileInputRef, type: "file", accept: ".mp3,.flac,.wav,.ogg,.oga,.opus,.m4a,.m4b,.mp4,audio/mpeg,audio/flac,audio/wav,audio/ogg,audio/opus,audio/mp4", multiple: true,
         className: "dmp-hidden-input", tabIndex: -1, "aria-hidden": true, onChange: onFileInput,
       }),
+      h("input", {
+        ref: m3uInputRef, type: "file", accept: ".m3u,.m3u8",
+        className: "dmp-hidden-input", tabIndex: -1, "aria-hidden": true, onChange: onM3uInput,
+      }),
       h("header", { className: "dmp-header" },
         h("div", { className: "dmp-brand" },
           h("div", { className: "dmp-brand-mark" }, icon("brand", 23)),
@@ -3378,6 +3526,8 @@ window.__ModuleLoader__.load({
                       onPlay: toggleOrPlay,
                       onCreatePlaylist: newPlaylist,
                       onAddSongs: () => { if (selectedPlaylist) setDialog({ type: "addTracks", playlistId: selectedPlaylist.id }); },
+                      onImportM3u: openM3uPicker,
+                      onExportM3u: () => { if (selectedPlaylist) exportM3u(selectedPlaylist, playlistTracks); },
                       onEditPlaylist: () => { if (selectedPlaylist) setDialog({ type: "playlistEdit", playlistId: selectedPlaylist.id }); },
                       onDeletePlaylist: () => { if (selectedPlaylist) setDialog({ type: "confirmDeletePlaylist", playlistId: selectedPlaylist.id }); },
                       onMove: movePlaylistTrack,
