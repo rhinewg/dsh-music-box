@@ -12,11 +12,14 @@ import { MusicStore } from '../lib/music-store.js';
 const fixture = (name) => readFile(new URL(`./fixtures/${name}`, import.meta.url));
 
 /** Minimal synthetic audio containers for format sniffing / tag-parsing tests. */
-function vorbisCommentBody({ title, artist, album, picture }) {
+function vorbisCommentBody({ title, artist, album, trackNumber, year, genre, picture }) {
   const comments = [];
   if (title) comments.push(`TITLE=${title}`);
   if (artist) comments.push(`ARTIST=${artist}`);
   if (album) comments.push(`ALBUM=${album}`);
+  if (trackNumber) comments.push(`TRACKNUMBER=${trackNumber}`);
+  if (year) comments.push(`DATE=${year}`);
+  if (genre) comments.push(`GENRE=${genre}`);
   // Per spec, METADATA_BLOCK_PICTURE holds the base64-encoded FLAC PICTURE
   // structure (type/mime/description/dimensions + image data), not the raw image.
   if (picture) comments.push(`METADATA_BLOCK_PICTURE=${flacPicturePayload('image/jpeg', picture).toString('base64')}`);
@@ -47,6 +50,15 @@ function flacPicturePayload(mime, data) {
   const descLen = Buffer.alloc(4); // empty description
   const dims = Buffer.alloc(16); // width/height/depth/colors — unused here
   return Buffer.concat([type, mimeLen, mimeBuf, descLen, dims, data]);
+}
+
+/** trkn packed-binary payload: [reserved u16][track u16][total u16][reserved u16]. */
+function trknPayload(value) {
+  const [trackPart, totalPart] = String(value).split('/');
+  const payload = Buffer.alloc(8);
+  payload.writeUInt16BE(Number(trackPart) || 0, 2);
+  payload.writeUInt16BE(Number(totalPart) || 0, 4);
+  return payload;
 }
 
 function buildFlac(tags, picture) {
@@ -80,6 +92,8 @@ function buildWav(tags) {
     infoChunk('INAM', tags.title),
     infoChunk('IART', tags.artist),
     infoChunk('IPRD', tags.album),
+    ...(tags.genre ? [infoChunk('IGNR', tags.genre)] : []),
+    ...(tags.year ? [infoChunk('ICRD', tags.year)] : []),
   ]);
   const fmtBody = Buffer.alloc(16);
   fmtBody.writeUIntLE(1, 0, 2);
@@ -137,19 +151,27 @@ function buildM4a(tags, coverBytes) {
     return Buffer.concat([header, body]);
   };
   const dataAtom = (text) => box('data', Buffer.alloc(8), Buffer.from(text, 'utf8'));
+  const trknAtom = tags.trackNumber
+    ? [box('trkn', box('data', trknPayload(tags.trackNumber)))]
+    : [];
+  const dayAtom = tags.year ? [box('©day', dataAtom(tags.year))] : [];
+  const genAtom = tags.genre ? [box('©gen', dataAtom(tags.genre))] : [];
   const coverAtoms = coverBytes ? [box('©cov', box('data', Buffer.alloc(8), coverBytes))] : [];
   const ilst = box('ilst',
     box('\u00a9nam', dataAtom(tags.title)),
     box('\u00a9ART', dataAtom(tags.artist)),
     box('\u00a9alb', dataAtom(tags.album)),
     ...coverAtoms,
+    ...trknAtom,
+    ...dayAtom,
+    ...genAtom,
   );
   const ftyp = box('ftyp', Buffer.from('M4A ', 'latin1'), Buffer.alloc(4), Buffer.from('M4A mp42', 'latin1'));
   const moov = box('moov', box('udta', box('meta', Buffer.alloc(4), ilst)));
   return Buffer.concat([ftyp, moov]);
 }
 
-const TEST_TAGS = { title: '测试曲', artist: '测试艺术家', album: '测试专辑' };
+const TEST_TAGS = { title: '测试曲', artist: '测试艺术家', album: '测试专辑', trackNumber: '', year: '', genre: '' };
 
 async function start(options = {}) {
   const dataDir = options.dataDir ?? await mkdtemp(path.join(os.tmpdir(), 'dsh-music-box-test-'));
@@ -713,5 +735,53 @@ test('cover endpoint lazily extracts for legacy records without coverMime', asyn
     }
   } finally {
     await rm(dataDir, { recursive: true, force: true });
+  }
+});
+
+/** ID3v2.3 tag with plain UTF-8 text frames (encoding 0x03). */
+function buildMp3TextTag(frames) {
+  const frameBufs = [];
+  for (const [id, value] of Object.entries(frames)) {
+    const body = Buffer.concat([Buffer.from([0x03]), Buffer.from(String(value), 'utf8')]);
+    const header = Buffer.alloc(10);
+    header.write(id, 0, 'latin1');
+    header.writeUInt32BE(body.length, 4);
+    frameBufs.push(Buffer.concat([header, body]));
+  }
+  const tagBody = Buffer.concat([...frameBufs, Buffer.alloc(4)]);
+  const header = Buffer.alloc(10);
+  header.write('ID3', 0, 'latin1');
+  header[3] = 3;
+  const size = tagBody.length;
+  header[6] = (size >> 21) & 0x7f;
+  header[7] = (size >> 14) & 0x7f;
+  header[8] = (size >> 7) & 0x7f;
+  header[9] = size & 0x7f;
+  return Buffer.concat([header, tagBody]);
+}
+
+test('readAudioTags extracts trackNumber, year and genre across formats', async () => {
+  const dir = await mkdtemp(path.join(os.tmpdir(), 'dsh-music-box-meta-'));
+  try {
+    const richTags = { title: '测试曲', artist: '测试艺术家', album: '测试专辑', trackNumber: '3/12', year: '2024-05-01', genre: 'Rock' };
+    const expected = { title: '测试曲', artist: '测试艺术家', album: '测试专辑', trackNumber: '3/12', year: '2024', genre: 'Rock' };
+    const cases = [
+      ['meta.flac', buildFlac(richTags), 'flac', expected],
+      ['meta.wav', buildWav(richTags), 'wav', { ...expected, trackNumber: '' }],
+      ['meta.ogg', buildOgg({ ...richTags }), 'ogg', expected],
+      ['meta.opus', buildOgg({ opus: true, ...richTags }), 'opus', expected],
+      ['meta.m4a', buildM4a(richTags), 'm4a', expected],
+      ['meta.mp3', buildMp3TextTag({
+        TIT2: richTags.title, TPE1: richTags.artist, TALB: richTags.album,
+        TRCK: richTags.trackNumber, TDRC: richTags.year, TCON: richTags.genre,
+      }), 'mp3', expected],
+    ];
+    for (const [name, bytes, format, want] of cases) {
+      const filePath = path.join(dir, name);
+      await writeFile(filePath, bytes);
+      assert.deepEqual(await readAudioTags(filePath, format), want, `${name} tags`);
+    }
+  } finally {
+    await rm(dir, { recursive: true, force: true });
   }
 });

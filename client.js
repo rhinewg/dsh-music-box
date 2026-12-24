@@ -172,6 +172,9 @@ window.__ModuleLoader__.load({
       titleLabel: "歌曲标题",
       artistLabel: "艺术家",
       albumLabel: "专辑",
+      trackNumberLabel: "曲目号",
+      yearLabel: "年份",
+      genreLabel: "流派",
       titlePlaceholder: "输入歌曲标题",
       artistPlaceholder: "未知艺术家",
       albumPlaceholder: "未知专辑",
@@ -332,6 +335,9 @@ window.__ModuleLoader__.load({
       titleLabel: "Title",
       artistLabel: "Artist",
       albumLabel: "Album",
+      trackNumberLabel: "Track number",
+      yearLabel: "Year",
+      genreLabel: "Genre",
       titlePlaceholder: "Enter a track title",
       artistPlaceholder: "Unknown artist",
       albumPlaceholder: "Unknown album",
@@ -2472,6 +2478,9 @@ window.__ModuleLoader__.load({
       const [title, setTitle] = useState(track.title || "");
       const [artist, setArtist] = useState(track.artist || "");
       const [album, setAlbum] = useState(track.album || "");
+      const [trackNumber, setTrackNumber] = useState(track.trackNumber || "");
+      const [year, setYear] = useState(track.year || "");
+      const [genre, setGenre] = useState(track.genre || "");
       const [busy, setBusy] = useState(false);
       const [error, setError] = useState("");
 
@@ -2486,7 +2495,14 @@ window.__ModuleLoader__.load({
         setBusy(true);
         setError("");
         try {
-          await onSave(track.id, { title: nextTitle, artist: artist.trim(), album: album.trim() });
+          await onSave(track.id, {
+            title: nextTitle,
+            artist: artist.trim(),
+            album: album.trim(),
+            trackNumber: trackNumber.trim(),
+            year: year.trim(),
+            genre: genre.trim(),
+          });
         } catch (saveError) {
           setError(rt.friendlyError(saveError));
           setBusy(false);
@@ -2513,6 +2529,21 @@ window.__ModuleLoader__.load({
                 className: "dmp-input", value: album, maxLength: 200,
                 placeholder: rt.t("albumPlaceholder"),
                 onChange: (event) => setAlbum(event.target.value),
+              })),
+            h(FormField, { label: rt.t("trackNumberLabel") },
+              h("input", {
+                className: "dmp-input", value: trackNumber, maxLength: 20,
+                onChange: (event) => setTrackNumber(event.target.value),
+              })),
+            h(FormField, { label: rt.t("yearLabel") },
+              h("input", {
+                className: "dmp-input", value: year, maxLength: 20, inputMode: "numeric",
+                onChange: (event) => setYear(event.target.value),
+              })),
+            h(FormField, { label: rt.t("genreLabel") },
+              h("input", {
+                className: "dmp-input", value: genre, maxLength: 100,
+                onChange: (event) => setGenre(event.target.value),
               })),
             error ? h("p", { className: "dmp-form-error", role: "alert" }, error) : null),
           h("div", { className: "dmp-modal-footer" },
