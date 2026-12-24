@@ -9,7 +9,7 @@
 - npm：[dsh-music-box](https://www.npmjs.com/package/dsh-music-box)
 - GitHub：[rhinewg/dsh-music-box](https://github.com/rhinewg/dsh-music-box)
 - 版本历史：[CHANGELOG.md](./CHANGELOG.md)
-- Open Plugin Market 收录：[dsh-music-box](https://dshopen.org/zh/plugins/dsh-music-box/)（已收录 1.2.0；描述更新申请 [issue #1234](https://github.com/polang233/dsh-plugin-index/issues/1234)）
+- Open Plugin Market 收录：[dsh-music-box](https://dshopen.org/zh/plugins/dsh-music-box/)（已收录，自动跟踪 npm 最新版本；描述更新申请 [issue #1234](https://github.com/polang233/dsh-plugin-index/issues/1234)）
 - awesome-dsh-plugin 收录：[#24530](https://github.com/awesome-dsh-plugin/awesome-dsh-plugin/pull/24530) 已合并；描述更新 [#25424](https://github.com/awesome-dsh-plugin/awesome-dsh-plugin/pull/25424)（审核中）
 
 ![音乐盒图标](./icon.svg)
@@ -26,13 +26,13 @@
 
 ## 功能
 
-- **本地音乐库**：支持 MP3 / FLAC / WAV / OGG / Opus / M4A；文件选择、多选导入、拖拽导入、按内容魔数识别格式并自动读取标题/艺术家/专辑（ID3、Vorbis Comment、RIFF INFO、iTunes 原子）、重复文件去重、搜索、按最近添加/标题/艺术家/时长排序。
-- **歌曲管理**：编辑标题、艺术家和专辑；从音乐库删除（同时清理所有歌单引用和磁盘音频文件）。
-- **播放列表管理**：新建、重命名、修改描述、删除；添加/移除歌曲；上移/下移调整顺序；歌单内搜索；歌单播放全部。
+- **本地音乐库**：支持 MP3 / FLAC / WAV / OGG / Opus / M4A；文件选择、多选导入、拖拽导入、按内容魔数识别格式并自动读取标题/艺术家/专辑/曲目号/年份/流派（ID3、Vorbis Comment、RIFF INFO、OpusTags、iTunes 原子）、重复文件去重、搜索、按最近添加/标题/艺术家/时长排序。
+- **歌曲管理**：编辑标题、艺术家、专辑、曲目号、年份和流派；从音乐库删除（同时清理所有歌单引用和磁盘音频文件）。
+- **播放列表管理**：新建、重命名、修改描述、删除；添加/移除歌曲；上移/下移调整顺序；歌单内搜索；歌单播放全部；M3U 播放列表导入（按文件名匹配已入库歌曲）与导出。
 - **播放控制**：播放/暂停、停止、上一首/下一首、拖动进度、音量、静音、随机播放、列表循环、单曲循环。底部播放器的图标使用高对比前景色，激活的随机/循环模式带底色，并显示内嵌专辑封面缩略图；系统媒体键、锁屏与耳机线控可直接操作播放（Media Session，暂停后续播原地恢复）。
 - **智能体控制（一边听歌一边工作）**：注册 `music_box` 智能体工具，在 DSH 对话里直接管理曲库（列歌/搜索/导入/编辑/删除/歌单）和控制播放（播放/暂停/停止/切歌/查询当前播放）——音乐融入工作流，无需离开当前界面。播放命令会返回客户端在线状态（不在线时智能体会提示你打开音乐面板）；智能体执行命令时会提示（面板关闭时以全局 toast 兜底）；记住上次播放，刷新后一键续播。
 - **持久化**：音乐库和歌单保存在用户数据目录中；播放偏好与上次播放（曲目 + 队列）保存在浏览器本地存储；刷新后恢复上次曲目（暂停态），点播放即续播；播放不依赖网络。
-- **界面**：左侧栏图标入口；主面板包含音乐库、歌单、底部播放器；支持窄屏布局、键盘操作、中英文界面。
+- **界面**：左侧栏图标入口；主面板包含音乐库、歌单、底部播放器；歌曲与歌单行显示内嵌专辑封面缩略图（无封面时透出图标兜底）；支持窄屏布局、键盘操作、中英文界面。
 
 ## 环境
 
@@ -45,7 +45,7 @@
 ### 从 npm 安装（推荐）
 
 ```powershell
-dsh plugin --profile desktop add dsh-music-box@1.4.0
+dsh plugin --profile desktop add dsh-music-box@1.5.0
 ```
 
 也可以在 DSH 的 **Plugins → Add plugin** 中选择 `dsh-music-box`。刚发布不满 24 小时的版本建议写明版本号。
@@ -168,6 +168,13 @@ dsh-music-player/       （npm 包名：dsh-music-box）
 - 同一首歌的文件内容按 SHA-256 去重；即使文件名不同也只会保留一份。
 - 播放进度位置不跨页面刷新恢复：刷新后会恢复上次曲目与队列（暂停态，已删除的曲目自动过滤），点播放从头继续；音量、静音、随机、循环和上次选中的页面/歌单会恢复。
 - 大文件上传目前显示的是文件级进度（第 N / 总数个），没有逐字节上传进度和取消按钮。
+
+## 1.5.0 变更
+
+- **曲目号 / 年份 / 流派元数据**：导入时自动解析（MP3 TRCK / TDRC·TYER·TDATE / TCON·TCO，FLAC·OGG·Opus TRACKNUMBER / DATE / GENRE，M4A trkn + ©day / ©gen，WAV IGNR / ICRD）；歌曲编辑对话框可修改，`music_box` 智能体工具支持读写。年份自动取前导 4 位、流派自动去参考编号前缀。
+- **M3U 播放列表导入 / 导出**：歌单视图可导入 .m3u / .m3u8（按文件名匹配已入库歌曲、自动新建歌单）与导出当前歌单为标准 #EXTM3U 文件。纯客户端实现，不新增主机端端点。
+- **歌曲列表封面缩略图**：音乐库与歌单行显示内嵌专辑封面（懒加载、无封面透出图标兜底），补上 1.4.0 的已知边界。
+- 重新设计「加入播放列表」图标（原图标加号与音符笔画重叠、小尺寸模糊）；README 与插件详情页新增运行截图。详见 [CHANGELOG.md](./CHANGELOG.md)。
 
 ## 1.4.0 变更
 
