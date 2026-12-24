@@ -3307,6 +3307,7 @@ window.__ModuleLoader__.load({
         letter-spacing: 0.01em;
         pointer-events: none;
         z-index: 60;
+        transition: opacity 0.6s ease;
       }
       .dmp-lyric-widget-note { flex: none; opacity: 0.7; }
       .dmp-lyric-widget-text {
@@ -3322,6 +3323,7 @@ window.__ModuleLoader__.load({
       const app = useStore(rt.app);
       const player = useStore(rt.player);
       const [lyrics, setLyrics] = useState("");
+      const [shown, setShown] = useState(false);
       const trackId = player.trackId;
       useEffect(() => {
         let live = true;
@@ -3332,14 +3334,21 @@ window.__ModuleLoader__.load({
           .catch(() => { if (live) setLyrics(""); });
         return () => { live = false; };
       }, [trackId]);
-      if (app.lyricWidget !== true || !trackId) return null;
-      const track = app.data?.tracks.find((item) => item.id === trackId) ?? null;
+      const track = trackId ? (app.data?.tracks.find((item) => item.id === trackId) ?? null) : null;
       const line = lyrics ? lyricLineAt(lyrics, player.currentTime || 0) : "";
       const label = line || (track ? track.title : "");
-      if (!label) return null;
+      // Ambient, not persistent: flash briefly whenever the active line changes,
+      // then fade out so the pill never sits over the composer / status text.
+      useEffect(() => {
+        if (!label || app.lyricWidget !== true) { setShown(false); return undefined; }
+        setShown(true);
+        const timer = window.setTimeout(() => setShown(false), 4000);
+        return () => window.clearTimeout(timer);
+      }, [label, app.lyricWidget]);
+      if (app.lyricWidget !== true || !trackId || !label) return null;
       return h(React.Fragment, null,
         h("style", null, LYRIC_WIDGET_STYLES),
-        h("div", { className: "dmp-lyric-widget", "aria-hidden": true },
+        h("div", { className: "dmp-lyric-widget", style: { opacity: shown ? 1 : 0 }, "aria-hidden": true },
           h("span", { className: "dmp-lyric-widget-note" }, "♪"),
           h("span", { className: "dmp-lyric-widget-text" }, label)));
     }
