@@ -53,6 +53,30 @@ async function importFixture(tool, ctx, name) {
   return tool.execute({ action: 'import', paths: [src] });
 }
 
+test('lyrics action: synced current line, unsynced full text, and missing lyrics', async () => {
+  const ctx = await start();
+  try {
+    const tool = createMusicBoxTool({ store: ctx.store, playback: ctx.playback });
+    const imp = await importFixture(tool, ctx, 'tone-a.mp3');
+    const trackId = imp.imported[0].id;
+    const none = await tool.execute({ action: 'lyrics', trackId });
+    assert.equal(none.lyrics, null);
+    await ctx.store.setLyrics(trackId, '[00:00.00]first\n[00:30.00]second');
+    const synced = await tool.execute({ action: 'lyrics', trackId });
+    assert.equal(synced.synced, true);
+    assert.equal(synced.line, 'first');
+    await ctx.store.setLyrics(trackId, 'just words');
+    const unsynced = await tool.execute({ action: 'lyrics', trackId });
+    assert.equal(unsynced.synced, false);
+    assert.equal(unsynced.lyrics, 'just words');
+    await ctx.store.setLyrics(trackId, '');
+    const cleared = await tool.execute({ action: 'lyrics', trackId });
+    assert.equal(cleared.lyrics, null);
+  } finally {
+    await ctx.close();
+  }
+});
+
 test('PlaybackCommands: enqueue, cap, ack, TTL expiry and reported state', async () => {
   const pc = new PlaybackCommands({ ttlMs: 60, maxPending: 3 });
   const first = pc.enqueue({ kind: 'play', trackId: 't1' });

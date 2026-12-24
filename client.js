@@ -1460,6 +1460,25 @@ window.__ModuleLoader__.load({
         return data;
       }
 
+      // Lyrics are fetched by several components (player bar, lyric view,
+      // ambient widget); cache the in-flight promise per track so switching
+      // views doesn't refetch, and drop the entry when lyrics are rewritten.
+      const lyricsCache = new Map();
+      function fetchLyrics(trackId) {
+        if (!trackId) return Promise.resolve("");
+        let pending = lyricsCache.get(trackId);
+        if (!pending) {
+          pending = request(`/tracks/${encodeURIComponent(trackId)}/lyrics`)
+            .then((json) => (json && typeof json.lyrics === "string" ? json.lyrics : ""))
+            .catch(() => "");
+          lyricsCache.set(trackId, pending);
+        }
+        return pending;
+      }
+      function invalidateLyrics(trackId) {
+        lyricsCache.delete(trackId);
+      }
+
       function findTrack(trackId) {
         const data = app.get().data;
         return data ? data.tracks.find((track) => track.id === trackId) ?? null : null;
@@ -2129,7 +2148,8 @@ window.__ModuleLoader__.load({
                 try {
                   const lrcText = await lrcFile.text();
                   if (lrcText.trim()) {
-                    await rt.request(`/tracks/${encodeURIComponent(data.track.id)}/lyrics`, { method: "PUT", body: { lyrics: lrcText } });
+                    await request(`/tracks/${encodeURIComponent(data.track.id)}/lyrics`, { method: "PUT", body: { lyrics: lrcText } });
+                    invalidateLyrics(data.track.id);
                   }
                 } catch { /* lyrics are optional; a failure must not fail the import */ }
               }
@@ -2392,7 +2412,7 @@ window.__ModuleLoader__.load({
 
       return {
         app, player, t, countLabel, toast, dismissToast, friendlyError,
-        start, dispose, setPanelOpen, loadState, request, uploadFiles, updateTrack, deleteTrack,
+        start, dispose, setPanelOpen, loadState, request, fetchLyrics, invalidateLyrics, uploadFiles, updateTrack, deleteTrack,
         createPlaylist, updatePlaylist, deletePlaylist, addTracksToPlaylist,
         setPlaylistTracks, removeTrackFromPlaylist,
         playTrack, togglePlay, stop, next, previous, seek, setVolume, toggleMute,
@@ -3217,9 +3237,7 @@ window.__ModuleLoader__.load({
         let live = true;
         setLyrics("");
         if (!trackId) return () => { live = false; };
-        rt.request(`/tracks/${encodeURIComponent(trackId)}/lyrics`)
-          .then((json) => { if (live) setLyrics(json && typeof json.lyrics === "string" ? json.lyrics : ""); })
-          .catch(() => { if (live) setLyrics(""); });
+        rt.fetchLyrics(trackId).then((text) => { if (live) setLyrics(text); });
         return () => { live = false; };
       }, [trackId]);
 
@@ -3329,14 +3347,10 @@ window.__ModuleLoader__.load({
         let live = true;
         setLyrics("");
         if (!trackId) return () => { live = false; };
-        rt.request(`/tracks/${encodeURIComponent(trackId)}/lyrics`)
-          .then((json) => { if (live) setLyrics(json && typeof json.lyrics === "string" ? json.lyrics : ""); })
-          .catch(() => { if (live) setLyrics(""); });
+        rt.fetchLyrics(trackId).then((text) => { if (live) setLyrics(text); });
         return () => { live = false; };
       }, [trackId]);
-      const track = trackId ? (app.data?.tracks.find((item) => item.id === trackId) ?? null) : null;
-      const line = lyrics ? lyricLineAt(lyrics, player.currentTime || 0) : "";
-      const label = line || (track ? track.title : "");
+      const label = lyrics ? lyricLineAt(lyrics, player.currentTime || 0) : "";
       // Ambient, not persistent: flash briefly whenever the active line changes,
       // then fade out so the pill never sits over the composer / status text.
       useEffect(() => {
@@ -3373,9 +3387,7 @@ window.__ModuleLoader__.load({
         setLyricsText("");
         const id = track ? track.id : null;
         if (!id) return () => { live = false; };
-        rt.request(`/tracks/${encodeURIComponent(id)}/lyrics`)
-          .then((json) => { if (live) setLyricsText(json && typeof json.lyrics === "string" ? json.lyrics : ""); })
-          .catch(() => { if (live) setLyricsText(""); });
+        rt.fetchLyrics(id).then((text) => { if (live) setLyricsText(text); });
         return () => { live = false; };
       }, [track && track.id]);
       const lyricLine = useMemo(
@@ -3524,6 +3536,7 @@ window.__ModuleLoader__.load({
       function goLibrary() {
         setView("library");
         rt.rememberUi({ view: "library" });
+        app.set({ lyricView: false });
       }
 
       function goPlaylist(id) {
@@ -3531,6 +3544,7 @@ window.__ModuleLoader__.load({
         setView("playlist");
         setSelectedId(id);
         rt.rememberUi({ view: "playlist", playlistId: id });
+        app.set({ lyricView: false });
       }
 
       function newPlaylist() {
@@ -4002,7 +4016,7 @@ window.__ModuleLoader__.load({
       apply,
       // Test hook: exposes the pure client-side logic so Node tests can run the
       // exact same code the browser does (see tests/client-logic.test.js).
-      __testables: { parseM3u, matchEntries, filterTracks, sortTracks, lyricLineAt },
+      __testables: { parseM3u, matchEntries, filterTracks, sortTracks, lyricLineAt, parseLyricsClient },
     };
   },
 });

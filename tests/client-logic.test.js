@@ -9,6 +9,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import path from "node:path";
+import { lyricLineAt as hostLineAt, parseLyrics as hostParse } from "../lib/lyrics.js";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const source = readFileSync(path.join(root, "client.js"), "utf8");
@@ -122,4 +123,28 @@ test("lyricLineAt picks the synced line active at a position", () => {
   assert.equal(T.lyricLineAt(lrc, 13), "第二行");
   assert.equal(T.lyricLineAt(lrc, 999), "第三行");
   assert.equal(T.lyricLineAt("no timestamps here", 3), "");
+});
+
+test("client and host LRC parsers agree on the same fixtures", () => {
+  const fixtures = [
+    "[00:00.00]一\n[00:12.50]二\n[00:30.00]三",
+    "plain text only",
+    "",
+    "[01:02.03]x",
+    "#EXTM3U-ish\n[00:01.00]a\n[00:02.00]b",
+  ];
+  const positions = [0, 5, 12.4, 13, 62.04, 999];
+  for (const fx of fixtures) {
+    for (const pos of positions) {
+      assert.equal(T.lyricLineAt(fx, pos), hostLineAt(fx, pos), `lyricLineAt mismatch ${JSON.stringify(fx)} @ ${pos}`);
+    }
+    const client = T.parseLyricsClient(fx);
+    const host = hostParse(fx);
+    assert.equal(client.synced, host.synced, `synced mismatch ${JSON.stringify(fx)}`);
+    assert.deepEqual(
+      client.lines.map((l) => [l.t, l.text]),
+      host.lines.map((l) => [l.t, l.text]),
+      `lines mismatch ${JSON.stringify(fx)}`,
+    );
+  }
 });
