@@ -110,6 +110,11 @@ window.__ModuleLoader__.load({
       importAudio: "导入音频",
       importM3u: "导入 M3U",
       lyricWidget: "歌词小部件",
+      lyricView: "同步歌词",
+      lyricClose: "关闭歌词",
+      lyricEmpty: "这首歌还没有歌词（内嵌或侧车 .lrc）。",
+      lyricNothingPlaying: "当前没有正在播放的歌曲。",
+      lyricResume: "回到当前行",
       exportM3u: "导出 M3U",
       toastM3uImported: "已从 M3U 匹配导入 {matched} / {total} 首（按文件名匹配已入库歌曲）",
       toastM3uNoMatch: "M3U 中的歌曲都还不在音乐库里，未创建歌单",
@@ -274,6 +279,11 @@ window.__ModuleLoader__.load({
       importAudio: "Import audio",
       importM3u: "Import M3U",
       lyricWidget: "Lyrics widget",
+      lyricView: "Synced lyrics",
+      lyricClose: "Close lyrics",
+      lyricEmpty: "No lyrics for this track yet (embedded or sidecar .lrc).",
+      lyricNothingPlaying: "Nothing is playing right now.",
+      lyricResume: "Back to current line",
       exportM3u: "Export M3U",
       toastM3uImported: "Imported {matched} of {total} tracks from M3U (matched by filename against your library)",
       toastM3uNoMatch: "None of the M3U tracks are in your library yet — no playlist created",
@@ -687,6 +697,21 @@ window.__ModuleLoader__.load({
         text-overflow: ellipsis;
         opacity: .85;
       }
+      .dmp-lyric-view { display: flex; flex-direction: column; height: 100%; min-height: 0; padding: 10px 12px; }
+      .dmp-lyric-view-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; padding-bottom: 8px; }
+      .dmp-lyric-view-title { font-size: 15px; font-weight: 600; }
+      .dmp-lyric-view-artist { font-size: 12px; opacity: .65; }
+      .dmp-lyric-view-head-actions { display: flex; align-items: center; gap: 6px; }
+      .dmp-lyric-pane { flex: 1; min-height: 0; overflow-y: auto; }
+      .dmp-lyric-lines { display: flex; flex-direction: column; gap: 10px; padding: 40px 6px 45vh; }
+      .dmp-lyric-line {
+        display: block; width: 100%; text-align: left; border: 0; background: none; cursor: pointer;
+        font: inherit; font-size: 15px; line-height: 1.6; color: inherit;
+        padding: 2px 6px; border-radius: 6px; opacity: .55; transition: opacity .15s;
+      }
+      .dmp-lyric-line:hover { opacity: .9; }
+      .dmp-lyric-line.is-current { opacity: 1; font-size: 19px; font-weight: 600; }
+      .dmp-lyric-plain { font-size: 14px; line-height: 1.8; white-space: pre-wrap; padding: 6px; }
       .dmp-library-row {
         min-height: 58px;
         padding: 5px 10px;
@@ -1135,6 +1160,8 @@ window.__ModuleLoader__.load({
           return h("svg", props, p("M4 6h10"), p("M4 11h7"), p("M4 16h6"), p("M18 14v6"), p("M15 17h6"));
         case "lyric":
           return h("svg", props, p("M4 6h16"), p("M4 11h11"), p("M4 16h7"), c(19, 16, 2.4));
+        case "expand":
+          return h("svg", props, p("M4 9V4h5"), p("M20 9V4h-5"), p("M4 15v5h5"), p("M20 15v5h-5"));
         case "plus":
           return h("svg", props, p("M12 5v14"), p("M5 12h14"));
         case "play":
@@ -1222,6 +1249,7 @@ window.__ModuleLoader__.load({
         upload: null,
         toasts: [],
         lyricWidget: prefs.lyricWidget === true,
+        lyricView: false,
       });
       const player = createStore({
         trackId: null,
@@ -3135,22 +3163,37 @@ window.__ModuleLoader__.load({
                   : null)));
     }
 
-    /** Return the synced lyric line active at position seconds ('' when none). */
-    function lyricLineAt(text, position) {
+    /** Parse lyrics into { synced, lines: [{ t, text }] }; unsynced lines have t=null. */
+    function parseLyricsClient(text) {
       const tagRe = /\[(\d{1,2}):(\d{1,2})(?:[.:](\d{1,2}))?\]/g;
-      let best = "";
-      let bestT = -1;
+      const lines = [];
+      let synced = false;
       for (const raw of String(text ?? "").split(/\r?\n/)) {
         const line = raw.trim();
         if (!line) continue;
         const times = [...line.matchAll(tagRe)];
         const body = line.replace(tagRe, "").trim();
-        if (!times.length || !body) continue;
-        for (const m of times) {
-          const frac = m[3] ? Number(m[3]) / (m[3].length === 2 ? 100 : 1000) : 0;
-          const t = Number(m[1]) * 60 + Number(m[2]) + frac;
-          if (t <= position && t >= bestT) { bestT = t; best = body; }
+        if (times.length && body) {
+          synced = true;
+          for (const m of times) {
+            const frac = m[3] ? Number(m[3]) / (m[3].length === 2 ? 100 : 1000) : 0;
+            lines.push({ t: Number(m[1]) * 60 + Number(m[2]) + frac, text: body });
+          }
+        } else {
+          lines.push({ t: null, text: line });
         }
+      }
+      lines.sort((a, b) => (a.t ?? 0) - (b.t ?? 0));
+      return { synced, lines };
+    }
+
+    /** Return the synced lyric line active at position seconds ('' when none). */
+    function lyricLineAt(text, position) {
+      let best = "";
+      let bestT = -1;
+      for (const line of parseLyricsClient(text).lines) {
+        if (line.t === null) continue;
+        if (line.t <= position && line.t >= bestT) { bestT = line.t; best = line.text; }
       }
       return best;
     }
@@ -3158,6 +3201,91 @@ window.__ModuleLoader__.load({
     // Minimal always-on lyrics line (shell.overlay): one dimmed row with the
     // current lyric line of the playing track. Off by default; toggled from the
     // player bar. Display-only (pointer-events: none) so it never steals clicks.
+    // In-panel synced lyrics: large readable lines, the current line is
+    // highlighted and auto-centered, clicking a line seeks to it. Manual
+    // scrolling briefly pauses the auto-follow so it never fights the user.
+    function LyricView({ onClose }) {
+      const rt = runtime;
+      const t = rt.t;
+      const app = useStore(rt.app);
+      const player = useStore(rt.player);
+      const [lyrics, setLyrics] = useState("");
+      const [paused, setPaused] = useState(false);
+      const paneRef = useRef(null);
+      const listRef = useRef(null);
+      const pauseTimer = useRef(0);
+      const trackId = player.trackId;
+      const track = trackId ? (app.data?.tracks.find((item) => item.id === trackId) ?? null) : null;
+
+      useEffect(() => {
+        let live = true;
+        setLyrics("");
+        if (!trackId) return () => { live = false; };
+        request(`/tracks/${encodeURIComponent(trackId)}/lyrics`)
+          .then((json) => { if (live) setLyrics(json && typeof json.lyrics === "string" ? json.lyrics : ""); })
+          .catch(() => { if (live) setLyrics(""); });
+        return () => { live = false; };
+      }, [trackId]);
+
+      const parsed = useMemo(() => (lyrics ? parseLyricsClient(lyrics) : { synced: false, lines: [] }), [lyrics]);
+      const current = useMemo(() => {
+        if (!parsed.synced) return -1;
+        let idx = -1;
+        for (let i = 0; i < parsed.lines.length; i += 1) {
+          const lineT = parsed.lines[i].t;
+          if (lineT === null) continue;
+          if (lineT <= (player.currentTime || 0)) idx = i;
+          else break;
+        }
+        return idx;
+      }, [parsed, player.currentTime]);
+
+      useEffect(() => {
+        if (paused || current < 0) return;
+        const pane = paneRef.current;
+        const list = listRef.current;
+        const el = list && list.children[current];
+        if (!pane || !el) return;
+        const reduced = typeof window.matchMedia === "function" && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+        const top = el.offsetTop - pane.clientHeight / 2 + el.offsetHeight / 2;
+        pane.scrollTo({ top: Math.max(0, top), behavior: reduced ? "auto" : "smooth" });
+      }, [current, paused]);
+
+      useEffect(() => () => window.clearTimeout(pauseTimer.current), []);
+      const pauseFollow = () => {
+        setPaused(true);
+        window.clearTimeout(pauseTimer.current);
+        pauseTimer.current = window.setTimeout(() => setPaused(false), 6000);
+      };
+
+      const head = h("div", { className: "dmp-lyric-view-head" },
+        h("div", null,
+          h("div", { className: "dmp-lyric-view-title" }, track ? track.title : t("lyricView")),
+          h("div", { className: "dmp-lyric-view-artist" }, track ? (track.artist || t("unknownArtist")) : "")),
+        h("div", { className: "dmp-lyric-view-head-actions" },
+          paused ? h("button", { type: "button", className: "dmp-btn", onClick: () => setPaused(false) }, t("lyricResume")) : null,
+          h("button", { type: "button", className: "dmp-icon-btn", onClick: onClose, "aria-label": t("lyricClose"), title: t("lyricClose") }, icon("x", 16))));
+
+      if (!track) {
+        return h("div", { className: "dmp-lyric-view" }, head,
+          h("div", { className: "dmp-center-state" }, h("p", { className: "dmp-empty-body" }, t("lyricNothingPlaying"))));
+      }
+      if (!lyrics) {
+        return h("div", { className: "dmp-lyric-view" }, head,
+          h("div", { className: "dmp-center-state" }, h("p", { className: "dmp-empty-body" }, t("lyricEmpty"))));
+      }
+      return h("div", { className: "dmp-lyric-view" }, head,
+        h("div", { className: "dmp-lyric-pane", ref: paneRef, onWheel: pauseFollow, onTouchStart: pauseFollow },
+          h("div", { className: "dmp-lyric-lines", ref: listRef },
+            parsed.synced
+              ? parsed.lines.map((line, i) => h("button", {
+                key: i, type: "button",
+                className: cx("dmp-lyric-line", i === current && "is-current"),
+                onClick: () => { if (line.t !== null) { rt.seek(line.t); setPaused(false); } },
+              }, line.text))
+              : h("div", { className: "dmp-lyric-plain" }, lyrics))));
+    }
+
     function LyricWidget() {
       const rt = runtime;
       const app = useStore(rt.app);
@@ -3245,7 +3373,12 @@ window.__ModuleLoader__.load({
               type: "button", className: cx("dmp-icon-btn", app.lyricWidget && "is-active"),
               onClick: () => { const on = app.lyricWidget !== true; rt.app.set({ lyricWidget: on }); rt.rememberUi({ lyricWidget: on }); },
               "aria-label": t("lyricWidget"), title: t("lyricWidget"), "aria-pressed": app.lyricWidget === true,
-            }, icon("lyric", 17))),
+            }, icon("lyric", 17)),
+            h("button", {
+              type: "button", className: cx("dmp-icon-btn", app.lyricView && "is-active"),
+              onClick: () => rt.app.set({ lyricView: app.lyricView !== true }),
+              "aria-label": t("lyricView"), title: t("lyricView"), disabled: !track, "aria-pressed": app.lyricView === true,
+            }, icon("expand", 17))),
           h("div", { className: "dmp-progress" },
             h("span", { className: "dmp-time" }, formatTime(player.currentTime)),
             h("input", {
@@ -3683,7 +3816,9 @@ window.__ModuleLoader__.load({
                     icon("brand", 15),
                     h("span", null, t("storedLocally", { size: formatBytes(totalBytes) })))),
                 h("main", { className: "dmp-content" },
-                  view === "library"
+                  app.lyricView === true
+                    ? h(LyricView, { onClose: () => rt.app.set({ lyricView: false }) })
+                    : view === "library"
                     ? h(LibraryView, {
                       tracks,
                       query,
