@@ -594,6 +594,7 @@ window.__ModuleLoader__.load({
       .dmp-library-row:hover .dmp-index-num { display: none; }
       .dmp-track-main { min-width: 0; display: flex; align-items: center; gap: 10px; }
       .dmp-track-art {
+        position: relative;
         width: 38px; height: 38px; flex: none; border-radius: 8px;
         display: inline-flex; align-items: center; justify-content: center;
         color: var(--dsw-alias-label-secondary);
@@ -604,6 +605,10 @@ window.__ModuleLoader__.load({
         color: var(--dsw-alias-brand-primary);
         border-color: color-mix(in srgb, var(--dsw-alias-brand-primary) 35%, var(--dsw-alias-border-l1));
         background: color-mix(in srgb, var(--dsw-alias-brand-primary) 10%, var(--dsw-alias-bg-layer-1));
+      }
+      .dmp-track-art-img {
+        position: absolute; inset: 0; width: 100%; height: 100%;
+        object-fit: cover; border-radius: inherit;
       }
       .dmp-track-text { min-width: 0; display: flex; flex-direction: column; gap: 2px; }
       .dmp-track-title-btn {
@@ -2673,7 +2678,17 @@ window.__ModuleLoader__.load({
           h("span", { key: "play", className: "dmp-index-play" }, icon("play", 13)),
         ]),
       h("div", { className: "dmp-track-main" },
-        h("div", { className: "dmp-track-art" }, icon(current ? "brand" : "library", current ? 20 : 18)),
+        h("div", { className: "dmp-track-art" },
+          icon(current ? "brand" : "library", current ? 20 : 18),
+          track.coverMime
+            ? h("img", {
+                className: "dmp-track-art-img",
+                src: coverUrl(track.id),
+                alt: "",
+                loading: "lazy",
+                onError: (event) => { event.currentTarget.style.visibility = "hidden"; },
+              })
+            : null),
         h("div", { className: "dmp-track-text" },
           h("button", { type: "button", className: "dmp-track-title-btn", title, onClick: onClickPlay }, title),
           h("span", { className: "dmp-track-artist", title: artist }, artist))),
@@ -2800,7 +2815,17 @@ window.__ModuleLoader__.load({
           h("span", { key: "play", className: "dmp-index-play" }, icon("play", 13)),
         ]),
       h("div", { className: "dmp-track-main" },
-        h("div", { className: "dmp-track-art" }, icon(isCurrent ? "brand" : "library", isCurrent ? 19 : 17)),
+        h("div", { className: "dmp-track-art" },
+          icon(isCurrent ? "brand" : "library", isCurrent ? 19 : 17),
+          track.coverMime
+            ? h("img", {
+                className: "dmp-track-art-img",
+                src: coverUrl(track.id),
+                alt: "",
+                loading: "lazy",
+                onError: (event) => { event.currentTarget.style.visibility = "hidden"; },
+              })
+            : null),
         h("div", { className: "dmp-track-text" },
           h("button", { type: "button", className: "dmp-track-title-btn", title, onClick: onClickPlay }, title),
           h("span", { className: "dmp-track-artist", title: artist }, artist))),
