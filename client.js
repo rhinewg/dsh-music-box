@@ -675,28 +675,6 @@ window.__ModuleLoader__.load({
         letter-spacing: .04em;
       }
       .dmp-track-list { display: flex; flex-direction: column; gap: 2px; padding-top: 6px; }
-      .dmp-lyric-widget {
-        position: fixed;
-        right: 14px;
-        bottom: 12px;
-        max-width: min(46vw, 420px);
-        pointer-events: none;
-        z-index: 40;
-      }
-      .dmp-lyric-widget-text {
-        display: block;
-        padding: 3px 10px;
-        border-radius: 8px;
-        background: rgba(128, 128, 128, .16);
-        color: inherit;
-        font-size: 12px;
-        line-height: 1.5;
-        text-align: right;
-        white-space: nowrap;
-        overflow: hidden;
-        text-overflow: ellipsis;
-        opacity: .85;
-      }
       .dmp-lyric-view { display: flex; flex-direction: column; height: 100%; min-height: 0; padding: 10px 12px; }
       .dmp-lyric-view-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; padding-bottom: 8px; }
       .dmp-lyric-view-title { font-size: 15px; font-weight: 600; }
@@ -3304,6 +3282,42 @@ window.__ModuleLoader__.load({
               : h("div", { className: "dmp-lyric-plain" }, lyrics))));
     }
 
+    // Self-contained styling for the floating lyric pill so it looks right even
+    // when the music panel is closed (shell.overlay carries its own <style>,
+    // mirroring how GlobalToasts injects GLOBAL_TOAST_STYLES).
+    const LYRIC_WIDGET_STYLES = `
+      .dmp-lyric-widget {
+        position: fixed;
+        left: 50%;
+        bottom: 18px;
+        transform: translateX(-50%);
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        max-width: min(72vw, 560px);
+        padding: 8px 18px;
+        border-radius: 999px;
+        background: rgba(18, 18, 24, 0.72);
+        -webkit-backdrop-filter: blur(14px);
+        backdrop-filter: blur(14px);
+        border: 1px solid rgba(255, 255, 255, 0.1);
+        box-shadow: 0 6px 24px rgba(0, 0, 0, 0.22);
+        color: rgba(255, 255, 255, 0.94);
+        font-size: 13px;
+        line-height: 1.4;
+        letter-spacing: 0.01em;
+        pointer-events: none;
+        z-index: 60;
+      }
+      .dmp-lyric-widget-note { flex: none; opacity: 0.7; }
+      .dmp-lyric-widget-text {
+        min-width: 0;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
+    `;
+
     function LyricWidget() {
       const rt = runtime;
       const app = useStore(rt.app);
@@ -3324,8 +3338,11 @@ window.__ModuleLoader__.load({
       const line = lyrics ? lyricLineAt(lyrics, player.currentTime || 0) : "";
       const label = line || (track ? track.title : "");
       if (!label) return null;
-      return h("div", { className: "dmp-lyric-widget", "aria-hidden": true },
-        h("span", { className: "dmp-lyric-widget-text" }, label));
+      return h(React.Fragment, null,
+        h("style", null, LYRIC_WIDGET_STYLES),
+        h("div", { className: "dmp-lyric-widget", "aria-hidden": true },
+          h("span", { className: "dmp-lyric-widget-note" }, "♪"),
+          h("span", { className: "dmp-lyric-widget-text" }, label)));
     }
 
     function PlayerBar() {
