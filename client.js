@@ -2063,7 +2063,7 @@ window.__ModuleLoader__.load({
         if (durationSyncing.has(trackId) || disposed) return;
         durationSyncing.add(trackId);
         try {
-          const data = await request(`/tracks/${encodeURIComponent(trackId)}`, {
+          const data = await rt.request(`/tracks/${encodeURIComponent(trackId)}`, {
             method: "PATCH",
             body: { durationSec: Math.round(seconds * 1000) / 1000 },
           });
@@ -2151,7 +2151,7 @@ window.__ModuleLoader__.load({
                 try {
                   const lrcText = await lrcFile.text();
                   if (lrcText.trim()) {
-                    await request(`/tracks/${encodeURIComponent(data.track.id)}/lyrics`, { method: "PUT", body: { lyrics: lrcText } });
+                    await rt.request(`/tracks/${encodeURIComponent(data.track.id)}/lyrics`, { method: "PUT", body: { lyrics: lrcText } });
                   }
                 } catch { /* lyrics are optional; a failure must not fail the import */ }
               }
@@ -2175,13 +2175,13 @@ window.__ModuleLoader__.load({
       }
 
       async function updateTrack(id, patch) {
-        const data = await request(`/tracks/${encodeURIComponent(id)}`, { method: "PATCH", body: patch });
+        const data = await rt.request(`/tracks/${encodeURIComponent(id)}`, { method: "PATCH", body: patch });
         applyState(data.state);
         return data.track;
       }
 
       async function deleteTrack(id) {
-        const data = await request(`/tracks/${encodeURIComponent(id)}`, { method: "DELETE" });
+        const data = await rt.request(`/tracks/${encodeURIComponent(id)}`, { method: "DELETE" });
         applyState(data.state);
       }
 
@@ -2414,7 +2414,7 @@ window.__ModuleLoader__.load({
 
       return {
         app, player, t, countLabel, toast, dismissToast, friendlyError,
-        start, dispose, setPanelOpen, loadState, uploadFiles, updateTrack, deleteTrack,
+        start, dispose, setPanelOpen, loadState, request, uploadFiles, updateTrack, deleteTrack,
         createPlaylist, updatePlaylist, deletePlaylist, addTracksToPlaylist,
         setPlaylistTracks, removeTrackFromPlaylist,
         playTrack, togglePlay, stop, next, previous, seek, setVolume, toggleMute,
@@ -3239,7 +3239,7 @@ window.__ModuleLoader__.load({
         let live = true;
         setLyrics("");
         if (!trackId) return () => { live = false; };
-        request(`/tracks/${encodeURIComponent(trackId)}/lyrics`)
+        rt.request(`/tracks/${encodeURIComponent(trackId)}/lyrics`)
           .then((json) => { if (live) setLyrics(json && typeof json.lyrics === "string" ? json.lyrics : ""); })
           .catch(() => { if (live) setLyrics(""); });
         return () => { live = false; };
@@ -3314,7 +3314,7 @@ window.__ModuleLoader__.load({
         let live = true;
         setLyrics("");
         if (!trackId) return () => { live = false; };
-        request(`/tracks/${encodeURIComponent(trackId)}/lyrics`)
+        rt.request(`/tracks/${encodeURIComponent(trackId)}/lyrics`)
           .then((json) => { if (live) setLyrics(json && typeof json.lyrics === "string" ? json.lyrics : ""); })
           .catch(() => { if (live) setLyrics(""); });
         return () => { live = false; };
@@ -3348,7 +3348,7 @@ window.__ModuleLoader__.load({
         setLyricsText("");
         const id = track ? track.id : null;
         if (!id) return () => { live = false; };
-        request(`/tracks/${encodeURIComponent(id)}/lyrics`)
+        rt.request(`/tracks/${encodeURIComponent(id)}/lyrics`)
           .then((json) => { if (live) setLyricsText(json && typeof json.lyrics === "string" ? json.lyrics : ""); })
           .catch(() => { if (live) setLyricsText(""); });
         return () => { live = false; };
