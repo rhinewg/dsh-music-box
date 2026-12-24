@@ -1104,7 +1104,7 @@ window.__ModuleLoader__.load({
         view: stored.view === "playlist" ? "playlist" : "library",
         playlistId: typeof stored.playlistId === "string" ? stored.playlistId : null,
         resume: normalizeResume(stored.resume),
-        lyricWidget: stored.lyricWidget === true,
+        lyricWidget: stored.lyricWidget !== false,
       };
     }
 
@@ -3194,9 +3194,9 @@ window.__ModuleLoader__.load({
       return best;
     }
 
-    // Minimal always-on lyrics line (shell.overlay): one dimmed row with the
-    // current lyric line of the playing track. Off by default; toggled from the
-    // player bar. Display-only (pointer-events: none) so it never steals clicks.
+    // Minimal ambient lyrics line (shell.overlay): flashes the current lyric line
+    // of the playing track, then fades out so it never covers content. On by
+    // default; toggle from the player bar. Display-only (pointer-events: none).
     // In-panel synced lyrics: large readable lines, the current line is
     // highlighted and auto-centered, clicking a line seeks to it. Manual
     // scrolling briefly pauses the auto-follow so it never fights the user.
