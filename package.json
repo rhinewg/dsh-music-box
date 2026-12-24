@@ -55,7 +55,7 @@
     "dsh": "^0.3.0-rc.4"
   },
   "scripts": {
-    "test": "node scripts/check.mjs && node tests/music-player.test.js && node tests/agent-tool.test.js",
+    "test": "node scripts/check.mjs && node tests/music-player.test.js && node tests/agent-tool.test.js && node tests/client-logic.test.js",
     "check": "node scripts/check.mjs"
   },
   "dsh": {

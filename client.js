@@ -2816,27 +2816,80 @@ window.__ModuleLoader__.load({
         h("button", { type: "button", className: "dmp-icon-btn is-danger", title: t("deleteTrack"), "aria-label": `${t("deleteTrack")} ${title}`, onClick: () => onDelete(track.id) }, icon("trash", 16))));
     }
 
+    /** Pure: case-insensitive substring filter over title/artist/album/originalName. */
+    function filterTracks(tracks, needle) {
+      const q = (needle || "").trim().toLocaleLowerCase();
+      if (!q) return tracks;
+      return tracks.filter((track) => `${track.title}\n${track.artist}\n${track.originalName || ""}`.toLocaleLowerCase().includes(q));
+    }
+
+    /** Pure: sort a track list copy by mode; sortLocale drives collation. */
+    function sortTracks(list, sort, sortLocale, unknownLabel) {
+      const copy = list.slice();
+      if (sort === "title") copy.sort((a, b) => (a.title || "").localeCompare(b.title || "", sortLocale, { numeric: true, sensitivity: "base" }));
+      else if (sort === "artist") copy.sort((a, b) => (a.artist || unknownLabel).localeCompare(b.artist || unknownLabel, sortLocale, { numeric: true, sensitivity: "base" }) || (a.title || "").localeCompare(b.title || "", sortLocale));
+      else if (sort === "duration") copy.sort((a, b) => (b.durationSec || 0) - (a.durationSec || 0));
+      return copy;
+    }
+
+    // Fixed-stride windowing so libraries with thousands of rows stay smooth:
+    // only the visible slice (+ overscan) is rendered, with spacers preserving
+    // scroll height. Row stride = .dmp-library-row min-height (58) + list gap (2).
+    const ROW_STRIDE = 60;
+    const VIRTUAL_OVERSCAN = 8;
+
+    function useVirtualWindow(scrollRef, listRef, total) {
+      const [range, setRange] = useState({ start: 0, end: total });
+      useEffect(() => {
+        const el = scrollRef.current;
+        if (!el) return undefined;
+        let raf = 0;
+        const update = () => {
+          raf = 0;
+          const list = listRef.current;
+          const listTop = list
+            ? list.getBoundingClientRect().top - el.getBoundingClientRect().top + el.scrollTop
+            : 0;
+          const first = Math.max(0, Math.floor((el.scrollTop - listTop) / ROW_STRIDE) - VIRTUAL_OVERSCAN);
+          const count = Math.ceil((el.clientHeight || 600) / ROW_STRIDE) + VIRTUAL_OVERSCAN * 2;
+          const last = Math.min(total, first + count);
+          setRange((prev) => (prev.start === first && prev.end === last ? prev : { start: first, end: last }));
+        };
+        const onScroll = () => { if (!raf) raf = requestAnimationFrame(update); };
+        el.addEventListener("scroll", onScroll, { passive: true });
+        const ro = typeof ResizeObserver !== "undefined" ? new ResizeObserver(update) : null;
+        if (ro) {
+          ro.observe(el);
+          if (listRef.current) ro.observe(listRef.current);
+        }
+        window.addEventListener("resize", onScroll);
+        update();
+        return () => {
+          el.removeEventListener("scroll", onScroll);
+          window.removeEventListener("resize", onScroll);
+          if (ro) ro.disconnect();
+          if (raf) cancelAnimationFrame(raf);
+        };
+      }, [scrollRef, listRef, total]);
+      return range;
+    }
+
     function LibraryView({ tracks, query, onQuery, sort, onSort, onPlay, onAddToPlaylist, onEdit, onDelete }) {
       const rt = runtime;
       const t = rt.t;
       const player = useStore(rt.player);
       const lang = useStore(rt.app).locale;
       const sortLocale = lang === "en" ? "en" : "zh-CN";
-      const filtered = useMemo(() => {
-        const needle = query.trim().toLocaleLowerCase();
-        let list = tracks;
-        if (needle) {
-          list = list.filter((track) => `${track.title}\n${track.artist}\n${track.album}\n${track.originalName || ""}`.toLocaleLowerCase().includes(needle));
-        }
-        const copy = list.slice();
-        if (sort === "title") copy.sort((a, b) => (a.title || "").localeCompare(b.title || "", sortLocale, { numeric: true, sensitivity: "base" }));
-        else if (sort === "artist") copy.sort((a, b) => (a.artist || t("unknownArtist")).localeCompare(b.artist || t("unknownArtist"), sortLocale, { numeric: true, sensitivity: "base" }) || (a.title || "").localeCompare(b.title || "", sortLocale));
-        else if (sort === "duration") copy.sort((a, b) => (b.durationSec || 0) - (a.durationSec || 0));
-        return copy;
-      }, [tracks, query, sort, lang, t]);
+      const filtered = useMemo(
+        () => sortTracks(filterTracks(tracks, query), sort, sortLocale, t("unknownArtist")),
+        [tracks, query, sort, sortLocale, t],
+      );
       const visibleIds = useMemo(() => filtered.map((track) => track.id), [filtered]);
+      const scrollRef = useRef(null);
+      const listRef = useRef(null);
+      const vrange = useVirtualWindow(scrollRef, listRef, filtered.length);
 
-      return h("div", { className: "dmp-scroll" },
+      return h("div", { className: "dmp-scroll", ref: scrollRef },
         h("div", { className: "dmp-content-head" },
           h("div", { className: "dmp-heading" },
             h("h1", { className: "dmp-h1" }, t("allTracks")),
@@ -2884,11 +2937,14 @@ window.__ModuleLoader__.load({
                   h("span", { className: "dmp-col-album" }, t("tableAlbum")),
                   h("span", null, t("tableDuration")),
                   h("span", { "aria-hidden": true })),
-                h("div", { className: "dmp-track-list", role: "list" },
-                  filtered.map((track, index) => h(TrackRow, {
+                h("div", { className: "dmp-track-list", role: "list", ref: listRef },
+                  vrange.start > 0
+                    ? h("div", { key: "v-top", "aria-hidden": true, style: { height: vrange.start * ROW_STRIDE } })
+                    : null,
+                  filtered.slice(vrange.start, vrange.end).map((track, offset) => h(TrackRow, {
                     key: track.id,
                     track,
-                    index,
+                    index: vrange.start + offset,
                     queueIds: visibleIds,
                     isCurrent: player.trackId === track.id,
                     isPlaying: player.isPlaying,
@@ -2896,7 +2952,10 @@ window.__ModuleLoader__.load({
                     onAddToPlaylist,
                     onEdit,
                     onDelete,
-                  })))),
+                  })),
+                  vrange.end < filtered.length
+                    ? h("div", { key: "v-bottom", "aria-hidden": true, style: { height: (filtered.length - vrange.end) * ROW_STRIDE } })
+                    : null)),
           ]);
     }
 
@@ -2958,6 +3017,11 @@ window.__ModuleLoader__.load({
       const rt = runtime;
       const t = rt.t;
       const player = useStore(rt.player);
+      const filtered = filterTracks(tracks, query);
+      const visibleIds = filtered.map((track) => track.id);
+      const scrollRef = useRef(null);
+      const listRef = useRef(null);
+      const vrange = useVirtualWindow(scrollRef, listRef, filtered.length);
       if (!playlist) {
         return h("div", { className: "dmp-scroll" },
           h("div", { className: "dmp-content-head" },
@@ -2973,13 +3037,8 @@ window.__ModuleLoader__.load({
 
       const totalCount = tracks.length;
       const totalDuration = tracks.reduce((sum, track) => sum + (Number.isFinite(track.durationSec) && track.durationSec > 0 ? track.durationSec : 0), 0);
-      const needle = query.trim().toLocaleLowerCase();
-      const filtered = needle
-        ? tracks.filter((track) => `${track.title}\n${track.artist}\n${track.album}\n${track.originalName || ""}`.toLocaleLowerCase().includes(needle))
-        : tracks;
-      const visibleIds = filtered.map((track) => track.id);
 
-      return h("div", { className: "dmp-scroll" },
+      return h("div", { className: "dmp-scroll", ref: scrollRef },
         h("div", { className: "dmp-playlist-hero" },
           h("div", { className: "dmp-playlist-cover", role: "img", "aria-label": t("coverAlt") }, icon("playlist", 46)),
           h("div", { className: "dmp-playlist-hero-info" },
@@ -3024,11 +3083,14 @@ window.__ModuleLoader__.load({
               body: t("noResultsBody"),
             }, h("button", { type: "button", className: "dmp-btn", onClick: () => onQuery("") }, icon("x", 15), t("clearSearch")))
             : h("div", { className: "dmp-list-pad" },
-              h("div", { className: "dmp-track-list", role: "list" },
-                filtered.map((track, index) => h(PlaylistRow, {
+              h("div", { className: "dmp-track-list", role: "list", ref: listRef },
+                vrange.start > 0
+                  ? h("div", { key: "v-top", "aria-hidden": true, style: { height: vrange.start * ROW_STRIDE } })
+                  : null,
+                filtered.slice(vrange.start, vrange.end).map((track, offset) => h(PlaylistRow, {
                   key: track.id,
                   track,
-                  index,
+                  index: vrange.start + offset,
                   total: filtered.length,
                   queueIds: visibleIds,
                   isCurrent: player.trackId === track.id,
@@ -3038,7 +3100,10 @@ window.__ModuleLoader__.load({
                   onMoveUp: (trackId) => onMove(playlist.id, trackId, -1, visibleIds),
                   onMoveDown: (trackId) => onMove(playlist.id, trackId, 1, visibleIds),
                   onRemove: (trackId) => onRemove(playlist.id, trackId),
-                })))));
+                })),
+                vrange.end < filtered.length
+                  ? h("div", { key: "v-bottom", "aria-hidden": true, style: { height: (filtered.length - vrange.end) * ROW_STRIDE } })
+                  : null)));
     }
 
     function PlayerBar() {
@@ -3652,6 +3717,9 @@ window.__ModuleLoader__.load({
     return {
       inject: ["slots"],
       apply,
+      // Test hook: exposes the pure client-side logic so Node tests can run the
+      // exact same code the browser does (see tests/client-logic.test.js).
+      __testables: { parseM3u, matchEntries, filterTracks, sortTracks },
     };
   },
 });
