@@ -171,7 +171,7 @@ function buildM4a(tags, coverBytes) {
   return Buffer.concat([ftyp, moov]);
 }
 
-const TEST_TAGS = { title: '测试曲', artist: '测试艺术家', album: '测试专辑', trackNumber: '', year: '', genre: '' };
+const TEST_TAGS = { title: '测试曲', artist: '测试艺术家', album: '测试专辑', trackNumber: '', year: '', genre: '', lyrics: '' };
 
 async function start(options = {}) {
   const dataDir = options.dataDir ?? await mkdtemp(path.join(os.tmpdir(), 'dsh-music-box-test-'));
@@ -764,7 +764,7 @@ test('readAudioTags extracts trackNumber, year and genre across formats', async 
   const dir = await mkdtemp(path.join(os.tmpdir(), 'dsh-music-box-meta-'));
   try {
     const richTags = { title: '测试曲', artist: '测试艺术家', album: '测试专辑', trackNumber: '3/12', year: '2024-05-01', genre: 'Rock' };
-    const expected = { title: '测试曲', artist: '测试艺术家', album: '测试专辑', trackNumber: '3/12', year: '2024', genre: 'Rock' };
+    const expected = { title: '测试曲', artist: '测试艺术家', album: '测试专辑', trackNumber: '3/12', year: '2024', genre: 'Rock', lyrics: '' };
     const cases = [
       ['meta.flac', buildFlac(richTags), 'flac', expected],
       ['meta.wav', buildWav(richTags), 'wav', { ...expected, trackNumber: '' }],
