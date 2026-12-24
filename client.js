@@ -1107,7 +1107,7 @@ window.__ModuleLoader__.load({
         case "playlist":
           return h("svg", props, p("M4 6h10"), p("M4 11h7"), p("M4 16h6"), p("M17 17V6l4-.8v9.5"), c(15.5, 17.2, 1.8), c(19.5, 14.8, 1.8));
         case "playlist-plus":
-          return h("svg", props, p("M4 6h9"), p("M4 11h6"), p("M4 16h6"), p("M15 17V7l5-1v8.5"), c(13.6, 17.2, 1.7), p("M19 3v5"), p("M16.5 5.5h5"));
+          return h("svg", props, p("M4 6h10"), p("M4 11h7"), p("M4 16h6"), p("M18 14v6"), p("M15 17h6"));
         case "plus":
           return h("svg", props, p("M12 5v14"), p("M5 12h14"));
         case "play":
