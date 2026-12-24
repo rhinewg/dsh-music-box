@@ -3467,7 +3467,7 @@ window.__ModuleLoader__.load({
       },
       h("style", null, STYLES),
       h("input", {
-        ref: fileInputRef, type: "file", accept: ".mp3,.flac,.wav,.ogg,.oga,.opus,.m4a,.m4b,.mp4,audio/mpeg,audio/flac,audio/wav,audio/ogg,audio/opus,audio/mp4", multiple: true,
+        ref: fileInputRef, type: "file", accept: ".mp3,.flac,.wav,.ogg,.oga,.opus,.m4a,.m4b,.mp4,.alac,audio/mpeg,audio/flac,audio/wav,audio/ogg,audio/opus,audio/mp4", multiple: true,
         className: "dmp-hidden-input", tabIndex: -1, "aria-hidden": true, onChange: onFileInput,
       }),
       h("input", {
