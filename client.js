@@ -2911,7 +2911,7 @@ window.__ModuleLoader__.load({
     const ROW_STRIDE = 60;
     const VIRTUAL_OVERSCAN = 8;
 
-    function useVirtualWindow(scrollRef, listRef, total) {
+    function useVirtualWindow(scrollRef, listRef, total, key) {
       const [range, setRange] = useState({ start: 0, end: total });
       useEffect(() => {
         const el = scrollRef.current;
@@ -2943,7 +2943,7 @@ window.__ModuleLoader__.load({
           if (ro) ro.disconnect();
           if (raf) cancelAnimationFrame(raf);
         };
-      }, [scrollRef, listRef, total]);
+      }, [scrollRef, listRef, total, key]);
       return range;
     }
 
@@ -2960,7 +2960,7 @@ window.__ModuleLoader__.load({
       const visibleIds = useMemo(() => filtered.map((track) => track.id), [filtered]);
       const scrollRef = useRef(null);
       const listRef = useRef(null);
-      const vrange = useVirtualWindow(scrollRef, listRef, filtered.length);
+      const vrange = useVirtualWindow(scrollRef, listRef, filtered.length, "library");
 
       return h("div", { className: "dmp-scroll", ref: scrollRef },
         h("div", { className: "dmp-content-head" },
@@ -3094,7 +3094,7 @@ window.__ModuleLoader__.load({
       const visibleIds = filtered.map((track) => track.id);
       const scrollRef = useRef(null);
       const listRef = useRef(null);
-      const vrange = useVirtualWindow(scrollRef, listRef, filtered.length);
+      const vrange = useVirtualWindow(scrollRef, listRef, filtered.length, playlist ? playlist.id : "");
       if (!playlist) {
         return h("div", { className: "dmp-scroll" },
           h("div", { className: "dmp-content-head" },
@@ -3289,7 +3289,7 @@ window.__ModuleLoader__.load({
           h("div", { className: "dmp-center-state" }, h("p", { className: "dmp-empty-body" }, t("lyricEmpty"))));
       }
       return h("div", { className: "dmp-lyric-view" }, head,
-        h("div", { className: "dmp-lyric-pane", ref: paneRef, onWheel: pauseFollow, onTouchStart: pauseFollow },
+        h("div", { className: "dmp-lyric-pane", ref: paneRef, onWheel: pauseFollow, onTouchStart: pauseFollow, onKeyDown: pauseFollow },
           h("div", { className: "dmp-lyric-lines", ref: listRef },
             parsed.synced
               ? parsed.lines.map((line, i) => h("button", {
@@ -4016,7 +4016,7 @@ window.__ModuleLoader__.load({
       apply,
       // Test hook: exposes the pure client-side logic so Node tests can run the
       // exact same code the browser does (see tests/client-logic.test.js).
-      __testables: { parseM3u, matchEntries, filterTracks, sortTracks, lyricLineAt, parseLyricsClient },
+      __testables: { parseM3u, matchEntries, filterTracks, sortTracks, lyricLineAt, parseLyricsClient, localeDicts: { zh: Object.keys(ZH), en: Object.keys(EN) } },
     };
   },
 });

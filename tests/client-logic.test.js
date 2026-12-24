@@ -148,3 +148,14 @@ test("client and host LRC parsers agree on the same fixtures", () => {
     );
   }
 });
+
+test("client ZH/EN dictionaries stay key-aligned", () => {
+  const { zh, en } = T.localeDicts;
+  assert.ok(zh.length > 0 && en.length > 0);
+  const zhSet = new Set(zh);
+  const enSet = new Set(en);
+  const onlyZh = zh.filter((k) => !enSet.has(k));
+  const onlyEn = en.filter((k) => !zhSet.has(k));
+  assert.deepEqual(onlyZh, [], `zh-only keys: ${onlyZh.join(", ")}`);
+  assert.deepEqual(onlyEn, [], `en-only keys: ${onlyEn.join(", ")}`);
+});

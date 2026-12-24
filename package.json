@@ -1,6 +1,6 @@
 {
   "name": "dsh-music-box",
-  "version": "1.5.0",
+  "version": "1.6.0",
   "description": "Local music library with a sidebar player, playlists, embedded cover art, and system media-key (Media Session) support for DeepSeek Harness — plus a music_box agent tool to manage tracks and control playback. Listen to music while you work.",
   "author": "rhinewg",
   "homepage": "https://github.com/rhinewg/dsh-music-box#readme",
