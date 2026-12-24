@@ -12,7 +12,7 @@ import { MusicStore } from '../lib/music-store.js';
 const fixture = (name) => readFile(new URL(`./fixtures/${name}`, import.meta.url));
 
 /** Minimal synthetic audio containers for format sniffing / tag-parsing tests. */
-function vorbisCommentBody({ title, artist, album, trackNumber, year, genre, picture }) {
+function vorbisCommentBody({ title, artist, album, trackNumber, year, genre, lyrics, picture }) {
   const comments = [];
   if (title) comments.push(`TITLE=${title}`);
   if (artist) comments.push(`ARTIST=${artist}`);
@@ -20,6 +20,7 @@ function vorbisCommentBody({ title, artist, album, trackNumber, year, genre, pic
   if (trackNumber) comments.push(`TRACKNUMBER=${trackNumber}`);
   if (year) comments.push(`DATE=${year}`);
   if (genre) comments.push(`GENRE=${genre}`);
+  if (lyrics) comments.push(`LYRICS=${lyrics}`);
   // Per spec, METADATA_BLOCK_PICTURE holds the base64-encoded FLAC PICTURE
   // structure (type/mime/description/dimensions + image data), not the raw image.
   if (picture) comments.push(`METADATA_BLOCK_PICTURE=${flacPicturePayload('image/jpeg', picture).toString('base64')}`);
@@ -783,5 +784,22 @@ test('readAudioTags extracts trackNumber, year and genre across formats', async 
     }
   } finally {
     await rm(dir, { recursive: true, force: true });
+  }
+});
+
+test('lyrics: embedded tag is stored and served by the lyrics endpoint', async () => {
+  const ctx = await start();
+  try {
+    const synced = '[00:00.00]第一行\n[00:12.50]第二行';
+    const up = await upload(ctx, 'lyric.flac', buildFlac({ ...TEST_TAGS, lyrics: synced }));
+    assert.equal(up.response.status, 201);
+    const got = await api(ctx, `/tracks/${up.json.track.id}/lyrics`);
+    assert.equal(got.json.ok, true);
+    assert.equal(got.json.lyrics, synced);
+    const plain = await upload(ctx, 'plain.flac', buildFlac(TEST_TAGS));
+    const none = await api(ctx, `/tracks/${plain.json.track.id}/lyrics`);
+    assert.equal(none.json.lyrics, '');
+  } finally {
+    await ctx.close();
   }
 });

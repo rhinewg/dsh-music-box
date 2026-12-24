@@ -113,3 +113,13 @@ test("sortTracks orders by title / artist / duration and leaves 'recent' untouch
   );
   assert.deepEqual(T.sortTracks(TRACKS, "recent", "en", "?").map((t) => t.id), ["t1", "t2", "t3"]);
 });
+
+test("lyricLineAt picks the synced line active at a position", () => {
+  const lrc = "[00:00.00]第一行\n[00:12.50]第二行\n[00:30.00]第三行";
+  assert.equal(T.lyricLineAt(lrc, 0), "第一行");
+  assert.equal(T.lyricLineAt(lrc, 5), "第一行");
+  assert.equal(T.lyricLineAt(lrc, 12.4), "第一行");
+  assert.equal(T.lyricLineAt(lrc, 13), "第二行");
+  assert.equal(T.lyricLineAt(lrc, 999), "第三行");
+  assert.equal(T.lyricLineAt("no timestamps here", 3), "");
+});

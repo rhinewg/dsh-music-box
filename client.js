@@ -109,6 +109,7 @@ window.__ModuleLoader__.load({
       navTitle: "音乐盒",
       importAudio: "导入音频",
       importM3u: "导入 M3U",
+      lyricWidget: "歌词小部件",
       exportM3u: "导出 M3U",
       toastM3uImported: "已从 M3U 匹配导入 {matched} / {total} 首（按文件名匹配已入库歌曲）",
       toastM3uNoMatch: "M3U 中的歌曲都还不在音乐库里，未创建歌单",
@@ -272,6 +273,7 @@ window.__ModuleLoader__.load({
       navTitle: "Music box",
       importAudio: "Import audio",
       importM3u: "Import M3U",
+      lyricWidget: "Lyrics widget",
       exportM3u: "Export M3U",
       toastM3uImported: "Imported {matched} of {total} tracks from M3U (matched by filename against your library)",
       toastM3uNoMatch: "None of the M3U tracks are in your library yet — no playlist created",
@@ -663,6 +665,28 @@ window.__ModuleLoader__.load({
         letter-spacing: .04em;
       }
       .dmp-track-list { display: flex; flex-direction: column; gap: 2px; padding-top: 6px; }
+      .dmp-lyric-widget {
+        position: fixed;
+        right: 14px;
+        bottom: 12px;
+        max-width: min(46vw, 420px);
+        pointer-events: none;
+        z-index: 40;
+      }
+      .dmp-lyric-widget-text {
+        display: block;
+        padding: 3px 10px;
+        border-radius: 8px;
+        background: rgba(128, 128, 128, .16);
+        color: inherit;
+        font-size: 12px;
+        line-height: 1.5;
+        text-align: right;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        opacity: .85;
+      }
       .dmp-library-row {
         min-height: 58px;
         padding: 5px 10px;
@@ -1076,6 +1100,7 @@ window.__ModuleLoader__.load({
         view: stored.view === "playlist" ? "playlist" : "library",
         playlistId: typeof stored.playlistId === "string" ? stored.playlistId : null,
         resume: normalizeResume(stored.resume),
+        lyricWidget: stored.lyricWidget === true,
       };
     }
 
@@ -1108,6 +1133,8 @@ window.__ModuleLoader__.load({
           return h("svg", props, p("M4 6h10"), p("M4 11h7"), p("M4 16h6"), p("M17 17V6l4-.8v9.5"), c(15.5, 17.2, 1.8), c(19.5, 14.8, 1.8));
         case "playlist-plus":
           return h("svg", props, p("M4 6h10"), p("M4 11h7"), p("M4 16h6"), p("M18 14v6"), p("M15 17h6"));
+        case "lyric":
+          return h("svg", props, p("M4 6h16"), p("M4 11h11"), p("M4 16h7"), c(19, 16, 2.4));
         case "plus":
           return h("svg", props, p("M12 5v14"), p("M5 12h14"));
         case "play":
@@ -1194,6 +1221,7 @@ window.__ModuleLoader__.load({
         locale: detectLanguage(localeSvc),
         upload: null,
         toasts: [],
+        lyricWidget: prefs.lyricWidget === true,
       });
       const player = createStore({
         trackId: null,
@@ -1271,6 +1299,7 @@ window.__ModuleLoader__.load({
             view: prefs.view,
             playlistId: prefs.playlistId,
             resume: prefs.resume ?? null,
+            lyricWidget: prefs.lyricWidget === true,
           }));
         } catch {
           // Preferences are a convenience; a blocked localStorage must not break playback.
@@ -3106,6 +3135,53 @@ window.__ModuleLoader__.load({
                   : null)));
     }
 
+    /** Return the synced lyric line active at position seconds ('' when none). */
+    function lyricLineAt(text, position) {
+      const tagRe = /\[(\d{1,2}):(\d{1,2})(?:[.:](\d{1,2}))?\]/g;
+      let best = "";
+      let bestT = -1;
+      for (const raw of String(text ?? "").split(/\r?\n/)) {
+        const line = raw.trim();
+        if (!line) continue;
+        const times = [...line.matchAll(tagRe)];
+        const body = line.replace(tagRe, "").trim();
+        if (!times.length || !body) continue;
+        for (const m of times) {
+          const frac = m[3] ? Number(m[3]) / (m[3].length === 2 ? 100 : 1000) : 0;
+          const t = Number(m[1]) * 60 + Number(m[2]) + frac;
+          if (t <= position && t >= bestT) { bestT = t; best = body; }
+        }
+      }
+      return best;
+    }
+
+    // Minimal always-on lyrics line (shell.overlay): one dimmed row with the
+    // current lyric line of the playing track. Off by default; toggled from the
+    // player bar. Display-only (pointer-events: none) so it never steals clicks.
+    function LyricWidget() {
+      const rt = runtime;
+      const app = useStore(rt.app);
+      const player = useStore(rt.player);
+      const [lyrics, setLyrics] = useState("");
+      const trackId = player.trackId;
+      useEffect(() => {
+        let live = true;
+        setLyrics("");
+        if (!trackId) return () => { live = false; };
+        request(`/tracks/${encodeURIComponent(trackId)}/lyrics`)
+          .then((json) => { if (live) setLyrics(json && typeof json.lyrics === "string" ? json.lyrics : ""); })
+          .catch(() => { if (live) setLyrics(""); });
+        return () => { live = false; };
+      }, [trackId]);
+      if (app.lyricWidget !== true || !trackId) return null;
+      const track = app.data?.tracks.find((item) => item.id === trackId) ?? null;
+      const line = lyrics ? lyricLineAt(lyrics, player.currentTime || 0) : "";
+      const label = line || (track ? track.title : "");
+      if (!label) return null;
+      return h("div", { className: "dmp-lyric-widget", "aria-hidden": true },
+        h("span", { className: "dmp-lyric-widget-text" }, label));
+    }
+
     function PlayerBar() {
       const rt = runtime;
       const t = rt.t;
@@ -3164,7 +3240,12 @@ window.__ModuleLoader__.load({
             h("button", {
               type: "button", className: cx("dmp-icon-btn", player.repeat !== "off" && "is-active"),
               onClick: rt.cycleRepeat, "aria-label": repeatLabel, title: repeatLabel, "aria-pressed": player.repeat !== "off",
-            }, icon(player.repeat === "one" ? "repeat-one" : "repeat", 17))),
+            }, icon(player.repeat === "one" ? "repeat-one" : "repeat", 17)),
+            h("button", {
+              type: "button", className: cx("dmp-icon-btn", app.lyricWidget && "is-active"),
+              onClick: () => { const on = app.lyricWidget !== true; rt.app.set({ lyricWidget: on }); rt.rememberUi({ lyricWidget: on }); },
+              "aria-label": t("lyricWidget"), title: t("lyricWidget"), "aria-pressed": app.lyricWidget === true,
+            }, icon("lyric", 17))),
           h("div", { className: "dmp-progress" },
             h("span", { className: "dmp-time" }, formatTime(player.currentTime)),
             h("input", {
@@ -3712,6 +3793,14 @@ window.__ModuleLoader__.load({
         id: PANEL_ID + ".toast",
         locale: NS,
       }, GlobalToasts));
+
+      // Minimal always-on lyrics line (off by default; toggled from the player
+      // bar). Display-only so it never intercepts clicks.
+      ctx.slots.inject("shell.overlay", () => ctx.slots.register({
+        name: "shell.overlay",
+        id: PANEL_ID + ".lyric",
+        locale: NS,
+      }, LyricWidget));
     }
 
     return {
@@ -3719,7 +3808,7 @@ window.__ModuleLoader__.load({
       apply,
       // Test hook: exposes the pure client-side logic so Node tests can run the
       // exact same code the browser does (see tests/client-logic.test.js).
-      __testables: { parseM3u, matchEntries, filterTracks, sortTracks },
+      __testables: { parseM3u, matchEntries, filterTracks, sortTracks, lyricLineAt },
     };
   },
 });
