@@ -46,7 +46,7 @@
 ### 从 npm 安装（推荐）
 
 ```powershell
-dsh plugin --profile desktop add dsh-music-box@1.6.0
+dsh plugin --profile desktop add dsh-music-box@1.6.1
 ```
 
 也可以在 DSH 的 **Plugins → Add plugin** 中选择 `dsh-music-box`。刚发布不满 24 小时的版本建议写明版本号。
@@ -172,6 +172,10 @@ dsh-music-player/       （npm 包名：dsh-music-box）
 - 同一首歌的文件内容按 SHA-256 去重；即使文件名不同也只会保留一份。
 - 播放进度位置不跨页面刷新恢复：刷新后会恢复上次曲目与队列（暂停态，已删除的曲目自动过滤），点播放从头继续；音量、静音、随机、循环和上次选中的页面/歌单会恢复。
 - 大文件上传目前显示的是文件级进度（第 N / 总数个），没有逐字节上传进度和取消按钮。
+
+## 1.6.1 变更
+
+- **DSH 0.4.x 兼容**：`engines.dsh` 由 `^0.3.0-rc.4` 放宽为 `>=0.3.0-rc.4 <0.5.0-0`（原 caret 将 0.x 钉在 0.3.x，导致 0.4.0-rc.1 及以上被拒）；无代码改动。详见 [CHANGELOG.md](./CHANGELOG.md)。
 
 ## 1.6.0 变更
 

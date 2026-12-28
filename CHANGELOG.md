@@ -2,6 +2,14 @@
 
 本文件记录项目的所有重要变更。版本号遵循[语义化版本](https://semver.org/lang/zh-CN/)，格式基于 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)。版本日期对应 npm 发布与 git 标签。
 
+## [1.6.1] - 2026-12-28
+
+DSH 0.4.x 兼容修复。
+
+### 修复
+
+- **engines.dsh 范围**：原 `^0.3.0-rc.4` 按 semver 将 0.x 钉在 0.3.x minor，导致 DSH `0.4.0-rc.1` 及以上在合成时被拒（`incompatible-version`）。改为 `>=0.3.0-rc.4 <0.5.0-0`，覆盖 0.3.x 与 0.4.x（含 rc 与正式版），排除未实测的 0.5+。无代码改动——插件依赖的客户端 slots（ui-slots / ui-layout）与主机 webServer 在 0.4.x 中均未变化。
+
 ## [1.6.0] - 2026-12-24
 
 围绕歌词与列表性能的升级：歌词全链路（拾取 / 存储 / 多形态呈现 / 智能体查询）、大列表虚拟滚动、客户端纯逻辑测试。
