@@ -109,6 +109,8 @@ window.__ModuleLoader__.load({
       navTitle: "音乐盒",
       importAudio: "导入音频",
       remoteBadge: "网络",
+      addRemoteStream: "添加网络流",
+      addRemoteStreamHint: "粘贴音频直链 https://…",
       importM3u: "导入 M3U",
       lyricWidget: "歌词小部件",
       lyricView: "同步歌词",
@@ -279,6 +281,8 @@ window.__ModuleLoader__.load({
       navTitle: "Music box",
       importAudio: "Import audio",
       remoteBadge: "Web",
+      addRemoteStream: "Add stream URL",
+      addRemoteStreamHint: "Paste a direct audio URL https://…",
       importM3u: "Import M3U",
       lyricWidget: "Lyrics widget",
       lyricView: "Synced lyrics",
@@ -658,6 +662,7 @@ window.__ModuleLoader__.load({
       }
       .dmp-toolbar-spacer { flex: 1; }
       .dmp-track-badge { flex: none; margin-left: 6px; padding: 1px 6px; border-radius: 999px; background: rgba(128, 128, 128, 0.18); font-size: 10px; line-height: 1.4; vertical-align: middle; }
+      .dmp-remote-input { width: 200px; }
       .dmp-summary { color: var(--dsw-alias-label-secondary); font-size: 12px; white-space: nowrap; }
       .dmp-list-pad { padding: 0 26px 24px; }
       .dmp-list-header, .dmp-library-row {
@@ -3504,6 +3509,7 @@ window.__ModuleLoader__.load({
       const [query, setQuery] = useState("");
       const [sort, setSort] = useState("recent");
       const [dialog, setDialog] = useState(null);
+      const [remoteUrl, setRemoteUrl] = useState("");
       const [dragOver, setDragOver] = useState(false);
       const [reorderingId, setReorderingId] = useState(null);
       const fileInputRef = useRef(null);
@@ -3542,6 +3548,14 @@ window.__ModuleLoader__.load({
           rt.rememberUi({ playlistId: playlists[0].id });
         }
       }, [data, view, selectedId, playlists, rt]);
+
+      function addRemoteStream() {
+        const url = remoteUrl.trim();
+        if (!url) return;
+        rt.request("/tracks", { method: "POST", body: { url, title: "" } })
+          .then(() => { setRemoteUrl(""); return rt.loadState(); })
+          .catch(() => { /* surface via library error state */ });
+      }
 
       function goLibrary() {
         setView("library");
@@ -3843,6 +3857,17 @@ window.__ModuleLoader__.load({
             h("div", { className: "dmp-brand-title" }, t("brand")),
             h("div", { className: "dmp-brand-sub" }, t("brandSubtitle")))),
         h("div", { className: "dmp-header-actions" },
+          h("input", {
+            type: "url", className: "dmp-input dmp-remote-input", value: remoteUrl,
+            placeholder: t("addRemoteStreamHint"), "aria-label": t("addRemoteStream"),
+            onChange: (event) => setRemoteUrl(event.target.value),
+            onKeyDown: (event) => { if (event.key === "Enter") addRemoteStream(); },
+          }),
+          h("button", {
+            type: "button", className: "dmp-btn", onClick: addRemoteStream,
+            disabled: app.phase !== "ready" || !!app.upload || !remoteUrl.trim(),
+            "aria-label": t("addRemoteStream"), title: t("addRemoteStream"),
+          }, icon("download", 15), h("span", { className: "dmp-import-label" }, t("addRemoteStream"))),
           h("button", {
             type: "button", className: "dmp-btn dmp-primary", onClick: openFilePicker,
             disabled: app.phase !== "ready" || !!app.upload,
