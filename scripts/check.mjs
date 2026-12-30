@@ -50,6 +50,17 @@ assert.ok(!client.includes('@deepseek-ai/dsh-client-ui-primitives'), 'must not i
 assert.ok(!client.includes('document.body.appendChild'), 'must not append a second app');
 assert.doesNotThrow(() => new Function(client), 'client bundle must compile as a classic script');
 
+// `rt` only exists inside components (each starts with `const rt = runtime`).
+// The runtime scope must call the bare `request` helper; a stray `rt.` there
+// is a ReferenceError at click time (bit us twice: uploadFiles, deleteTrack).
+const runtimeStart = client.indexOf('function createRuntime(');
+const runtimeScopeEnd = client.indexOf('const rt = runtime', runtimeStart);
+assert.ok(runtimeStart !== -1 && runtimeScopeEnd !== -1, 'runtime scope markers missing');
+assert.ok(
+  !/rt\./.test(client.slice(runtimeStart, runtimeScopeEnd)),
+  'runtime scope must not reference rt (use the bare request helper)',
+);
+
 const styleBlock = /const STYLES = `([\s\S]*?)`;/.exec(client)?.[1] ?? '';
 assert.ok(styleBlock.length > 1000, 'style block missing');
 assert.ok(!/#[0-9a-fA-F]{3,8}\b/.test(styleBlock), 'UI styles must use host theme tokens, not literal hex colors');

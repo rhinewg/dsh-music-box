@@ -2080,7 +2080,7 @@ window.__ModuleLoader__.load({
         if (durationSyncing.has(trackId) || disposed) return;
         durationSyncing.add(trackId);
         try {
-          const data = await rt.request(`/tracks/${encodeURIComponent(trackId)}`, {
+          const data = await request(`/tracks/${encodeURIComponent(trackId)}`, {
             method: "PATCH",
             body: { durationSec: Math.round(seconds * 1000) / 1000 },
           });
@@ -2193,13 +2193,13 @@ window.__ModuleLoader__.load({
       }
 
       async function updateTrack(id, patch) {
-        const data = await rt.request(`/tracks/${encodeURIComponent(id)}`, { method: "PATCH", body: patch });
+        const data = await request(`/tracks/${encodeURIComponent(id)}`, { method: "PATCH", body: patch });
         applyState(data.state);
         return data.track;
       }
 
       async function deleteTrack(id) {
-        const data = await rt.request(`/tracks/${encodeURIComponent(id)}`, { method: "DELETE" });
+        const data = await request(`/tracks/${encodeURIComponent(id)}`, { method: "DELETE" });
         applyState(data.state);
       }
 
