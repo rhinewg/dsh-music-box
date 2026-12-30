@@ -3565,7 +3565,7 @@ window.__ModuleLoader__.load({
       function goLibrary() {
         setView("library");
         rt.rememberUi({ view: "library" });
-        app.set({ lyricView: false });
+        rt.app.set({ lyricView: false });
       }
 
       function goPlaylist(id) {
@@ -3573,7 +3573,7 @@ window.__ModuleLoader__.load({
         setView("playlist");
         setSelectedId(id);
         rt.rememberUi({ view: "playlist", playlistId: id });
-        app.set({ lyricView: false });
+        rt.app.set({ lyricView: false });
       }
 
       function newPlaylist() {
