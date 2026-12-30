@@ -14,6 +14,11 @@
 - **M3U 远程条目**：M3U 导入自动识别 http(s) 条目并创建远程曲目，与本地匹配曲目合并入新歌单；toast 显示本地/远程计数。
 - **行内角标**：音乐库与歌单行的远程曲目显示「网络」角标（胶囊样式，悬停显示完整 URL）。
 
+### 修复
+
+- **runtime 作用域 ReferenceError**：`deleteTrack` / `updateTrack` / `syncDuration` 误用组件作用域的 `rt.request`（runtime 内只有裸 `request` 助手），点击删除歌曲、编辑保存时报 `rt is not defined`、时长同步静默失败；改回裸 `request`，并在 `scripts/check.mjs` 增加静态守卫（createRuntime 作用域内禁止出现 `rt.`）。
+- **导航 TypeError**：goLibrary / goPlaylist 误用状态快照 `app.set`（真正的 store 是 `rt.app`），新建歌单成功后跳转即报 `app.set is not a function`；改为 `rt.app.set`。
+
 ### 测试
 
 - 新增远程曲目测试（添加/去重/非法 scheme/重载保留）；新增 `isRemoteEntry` 测试；`npm test` 37/37 通过。

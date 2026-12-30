@@ -38,8 +38,8 @@
 
 ## 环境
 
-- 当前验证版本：DSH `0.3.0-rc.4`（Desktop / Web GUI）
-- 插件声明：`engines.dsh = "^0.3.0-rc.4"`、Node.js `>= 22`
+- 当前验证版本：DSH `0.4.0-rc.1`（Desktop / Web GUI）
+- 插件声明：`engines.dsh = ">=0.3.0-rc.4 <0.5.0-0"`、Node.js `>= 22`
 - 无需安装任何 npm 依赖，不需要构建步骤
 
 ## 安装
@@ -177,6 +177,7 @@ dsh-music-player/       （npm 包名：dsh-music-box）
 ## 1.6.2 变更
 
 - **网络流直放**：新增远程曲目模型（`url` 字段），支持 http(s) 音频直链添加与直接流放；面板头部新增「添加网络流」入口（粘贴 URL → 添加 → 带「网络」角标入库）；M3U 导入自动识别 http(s) 条目并创建远程曲目，与本地匹配曲目合并入新歌单。远程曲目不占磁盘、无封面/歌词（后续可「下载到库」）。详见 [CHANGELOG.md](./CHANGELOG.md)。
+- **修复**：删除歌曲 / 编辑保存 / 时长同步的 runtime 作用域 ReferenceError（`rt.request` 误用）与新建歌单跳转的 `app.set` TypeError；check.mjs 新增静态守卫防同类问题复发。
 
 ## 1.6.1 变更
 
