@@ -108,6 +108,7 @@ window.__ModuleLoader__.load({
       brandSubtitle: "本地音频 · 播放列表",
       navTitle: "音乐盒",
       importAudio: "导入音频",
+      remoteBadge: "网络",
       importM3u: "导入 M3U",
       lyricWidget: "歌词小部件",
       lyricView: "同步歌词",
@@ -277,6 +278,7 @@ window.__ModuleLoader__.load({
       brandSubtitle: "Local Audio · Playlists",
       navTitle: "Music box",
       importAudio: "Import audio",
+      remoteBadge: "Web",
       importM3u: "Import M3U",
       lyricWidget: "Lyrics widget",
       lyricView: "Synced lyrics",
@@ -655,6 +657,7 @@ window.__ModuleLoader__.load({
         cursor: pointer;
       }
       .dmp-toolbar-spacer { flex: 1; }
+      .dmp-track-badge { flex: none; margin-left: 6px; padding: 1px 6px; border-radius: 999px; background: rgba(128, 128, 128, 0.18); font-size: 10px; line-height: 1.4; vertical-align: middle; }
       .dmp-summary { color: var(--dsw-alias-label-secondary); font-size: 12px; white-space: nowrap; }
       .dmp-list-pad { padding: 0 26px 24px; }
       .dmp-list-header, .dmp-library-row {
@@ -1484,6 +1487,13 @@ window.__ModuleLoader__.load({
         return data ? data.tracks.find((track) => track.id === trackId) ?? null : null;
       }
 
+      // Remote (URL-streamed) tracks play their url directly; local tracks use
+      // the Range audio endpoint.
+      function playbackUrl(trackId) {
+        const track = findTrack(trackId);
+        return track && track.url ? track.url : trackUrl(trackId);
+      }
+
       function applyState(rawState) {
         const state = normalizeState(rawState);
         const current = app.get().data;
@@ -1688,7 +1698,7 @@ window.__ModuleLoader__.load({
         });
         if (!sameSource) {
           element.dataset.trackId = trackId;
-          element.src = trackUrl(trackId);
+          element.src = playbackUrl(trackId);
           element.load();
         } else {
           try { element.currentTime = 0; } catch { /* noop */ }
@@ -2044,7 +2054,7 @@ window.__ModuleLoader__.load({
             };
             probe.onerror = () => finish(0);
             timer = window.setTimeout(() => finish(0), 12000);
-            probe.src = trackUrl(trackId);
+            probe.src = playbackUrl(trackId);
             probe.load();
           } catch {
             finish(0);
@@ -2879,7 +2889,7 @@ window.__ModuleLoader__.load({
               })
             : null),
         h("div", { className: "dmp-track-text" },
-          h("button", { type: "button", className: "dmp-track-title-btn", title, onClick: onClickPlay }, title),
+          h("button", { type: "button", className: "dmp-track-title-btn", title, onClick: onClickPlay }, title, track.url ? h("span", { className: "dmp-track-badge", title: track.url }, t("remoteBadge")) : null),
           h("span", { className: "dmp-track-artist", title: artist }, artist))),
       h("div", { className: "dmp-col-album", title: track.album || "" }, track.album || "—"),
       h("div", { className: "dmp-col-duration" }, formatTime(track.durationSec)),
@@ -3075,7 +3085,7 @@ window.__ModuleLoader__.load({
               })
             : null),
         h("div", { className: "dmp-track-text" },
-          h("button", { type: "button", className: "dmp-track-title-btn", title, onClick: onClickPlay }, title),
+          h("button", { type: "button", className: "dmp-track-title-btn", title, onClick: onClickPlay }, title, track.url ? h("span", { className: "dmp-track-badge", title: track.url }, t("remoteBadge")) : null),
           h("span", { className: "dmp-track-artist", title: artist }, artist))),
       h("div", { className: "dmp-col-album", title: track.album || "" }, track.album || "—"),
       h("div", { className: "dmp-col-duration" }, formatTime(track.durationSec)),
