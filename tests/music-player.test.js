@@ -817,3 +817,23 @@ test('lyrics: PUT endpoint stores lyrics for a track', async () => {
     await ctx.close();
   }
 });
+
+test('remote stream tracks: add by url, dedupe, reject bad scheme, survive reload', async () => {
+  const ctx = await start();
+  try {
+    const created = await api(ctx, '/tracks', { method: 'POST', body: { url: 'https://example.com/a.mp3', title: 'Stream A' } });
+    assert.equal(created.response.status, 201);
+    assert.equal(created.json.track.url, 'https://example.com/a.mp3');
+    const dup = await api(ctx, '/tracks', { method: 'POST', body: { url: 'https://example.com/a.mp3' } });
+    assert.equal(dup.response.status, 200);
+    assert.equal(dup.json.duplicate, true);
+    const bad = await api(ctx, '/tracks', { method: 'POST', body: { url: 'ftp://example.com/a.mp3' } });
+    assert.equal(bad.response.status, 400);
+    const reopened = new MusicStore({ dataDir: ctx.dataDir });
+    await reopened.ready;
+    const state = await reopened.read();
+    assert.equal(state.tracks.some((t) => t.url === 'https://example.com/a.mp3'), true);
+  } finally {
+    await ctx.close();
+  }
+});
