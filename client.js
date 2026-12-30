@@ -103,6 +103,11 @@ window.__ModuleLoader__.load({
       return { matchedIds, matched: matchedIds.length, unmatched };
     }
 
+  /** Returns true when a parsed M3U entry path is an http(s) URL. */
+    function isRemoteEntry(path) {
+      return /^https?:\/\//i.test(String(path == null ? "" : path).trim());
+    }
+
     const ZH = {
       brand: "音乐盒",
       brandSubtitle: "本地音频 · 播放列表",
@@ -119,7 +124,7 @@ window.__ModuleLoader__.load({
       lyricNothingPlaying: "当前没有正在播放的歌曲。",
       lyricResume: "回到当前行",
       exportM3u: "导出 M3U",
-      toastM3uImported: "已从 M3U 匹配导入 {matched} / {total} 首（按文件名匹配已入库歌曲）",
+      toastM3uImported: "已从 M3U 导入 {total} 首（{local} 首本地 + {remote} 首网络流）",
       toastM3uNoMatch: "M3U 中的歌曲都还不在音乐库里，未创建歌单",
       toastM3uEmpty: "M3U 文件中没有可解析的曲目",
       toastM3uExported: "已导出歌单：{name}",
@@ -291,7 +296,7 @@ window.__ModuleLoader__.load({
       lyricNothingPlaying: "Nothing is playing right now.",
       lyricResume: "Back to current line",
       exportM3u: "Export M3U",
-      toastM3uImported: "Imported {matched} of {total} tracks from M3U (matched by filename against your library)",
+      toastM3uImported: "Imported {total} tracks from M3U ({local} local + {remote} remote streams)",
       toastM3uNoMatch: "None of the M3U tracks are in your library yet — no playlist created",
       toastM3uEmpty: "No playable entries found in the M3U file",
       toastM3uExported: "Exported playlist: {name}",
@@ -3599,15 +3604,31 @@ window.__ModuleLoader__.load({
             rt.toast(t("toastM3uEmpty"), "warn");
             return;
           }
-          const { matchedIds } = matchEntries(entries, tracks);
-          if (matchedIds.length === 0) {
+          // Split into remote (http/https) and local entries
+          const remoteEntries = entries.filter((e) => isRemoteEntry(e.path));
+          const localEntries = entries.filter((e) => !isRemoteEntry(e.path));
+          // Create remote tracks for http(s) entries via POST /tracks
+          const remoteIds = [];
+          for (const entry of remoteEntries) {
+            try {
+              const result = await rt.request("/tracks", {
+                method: "POST",
+                body: { url: entry.path, title: entry.title || "" },
+              });
+              if (result && result.track && result.track.id) remoteIds.push(result.track.id);
+            } catch { /* skip failed remote, continue */ }
+          }
+          // Match local entries against library by basename
+          const { matchedIds } = matchEntries(localEntries, tracks);
+          const allIds = [...matchedIds, ...remoteIds];
+          if (allIds.length === 0) {
             rt.toast(t("toastM3uNoMatch"), "warn");
             return;
           }
           const name = (file.name || "").replace(/\.(m3u8?|txt)$/i, "").trim() || t("m3uDefaultName");
           const playlist = await rt.createPlaylist({ name, description: "" });
-          await rt.addTracksToPlaylist(playlist.id, matchedIds);
-          rt.toast(t("toastM3uImported", { matched: matchedIds.length, total: entries.length }), "success");
+          await rt.addTracksToPlaylist(playlist.id, allIds);
+          rt.toast(t("toastM3uImported", { total: allIds.length, local: matchedIds.length, remote: remoteIds.length }), "success");
           goPlaylist(playlist.id);
         } catch (error) {
           rt.toast(rt.friendlyError(error), "error");
@@ -4051,7 +4072,7 @@ window.__ModuleLoader__.load({
       apply,
       // Test hook: exposes the pure client-side logic so Node tests can run the
       // exact same code the browser does (see tests/client-logic.test.js).
-      __testables: { parseM3u, matchEntries, filterTracks, sortTracks, lyricLineAt, parseLyricsClient, localeDicts: { zh: Object.keys(ZH), en: Object.keys(EN) } },
+      __testables: { parseM3u, matchEntries, isRemoteEntry, filterTracks, sortTracks, lyricLineAt, parseLyricsClient, localeDicts: { zh: Object.keys(ZH), en: Object.keys(EN) } },
     };
   },
 });

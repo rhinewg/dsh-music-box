@@ -149,6 +149,16 @@ test("client and host LRC parsers agree on the same fixtures", () => {
   }
 });
 
+test("isRemoteEntry detects http(s) URLs", () => {
+  assert.equal(T.isRemoteEntry("https://example.com/a.mp3"), true);
+  assert.equal(T.isRemoteEntry("http://example.com/a.mp3"), true);
+  assert.equal(T.isRemoteEntry("HTTPS://EXAMPLE.COM/A.MP3"), true);
+  assert.equal(T.isRemoteEntry("/local/path/a.mp3"), false);
+  assert.equal(T.isRemoteEntry("a.mp3"), false);
+  assert.equal(T.isRemoteEntry(""), false);
+  assert.equal(T.isRemoteEntry(null), false);
+});
+
 test("client ZH/EN dictionaries stay key-aligned", () => {
   const { zh, en } = T.localeDicts;
   assert.ok(zh.length > 0 && en.length > 0);
